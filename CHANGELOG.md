@@ -4,6 +4,13 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.22.1](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.0...v1.22.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* refuse nested OPA bundle manifests ([#1319](https://github.com/sethbacon/azure-pipelines-terraform/issues/1319)) ([22b5806](https://github.com/sethbacon/azure-pipelines-terraform/commit/22b5806c6077837d492f4f20af648c2e5c13a6aa))
+
 ## [1.22.0](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.21.1...v1.22.0) (2026-11-24)
 
 
