@@ -36,6 +36,8 @@ import './PolicySetL0';
 import './PolicyTestsL0';
 // Sentinel's .sentinel cache is removed around every run.
 import './SentinelCacheL0';
+// OPA: a bundle manifest below the policy root is refused.
+import './OpaNestedManifestL0';
 
 describe('TerraformPolicyCheck Test Suite', function () {
 

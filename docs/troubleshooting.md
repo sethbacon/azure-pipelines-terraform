@@ -426,6 +426,27 @@ The task expects machine-readable `opa exec` output. Ensure the installed binary
 is OPA (not the legacy `conftest`) and that policies compile — a Rego compile
 error surfaces here.
 
+### OPA: "has an OPA bundle manifest below its root"
+
+A subdirectory of the policy directory, possibly a hidden one, holds a file named
+`.manifest` or `.manifest.pb`. Starting with OPA 1.23.0, OPA loads only the
+directory that holds that file. It leaves out the policies and data files
+everywhere else, and neither `opa exec` nor `opa test` reports an error, so a
+plan could pass with rules missing. Data files that are still loaded can move
+too: with the manifest in `sub`, `data.sub.limits` becomes `data.limits`.
+
+The task stops before running OPA, in `mode: evaluate` (with or without
+`hcpPolicySet`) and in `mode: test`. Earlier OPA versions load the whole
+directory, but the task refuses the layout with them too, so the result does not
+change when the agent's OPA version does.
+
+- If the manifest is not needed, delete it.
+- If it describes the whole policy directory, move it to the root. Its `roots`
+  must then cover every policy and data file; OPA fails to load the bundle
+  otherwise.
+- If only the manifest's own directory should be used, point `policyPath` (or
+  `policyRepoSubdir` for a git source) at that directory.
+
 ### Sentinel: policies pass locally but the task reports failure (or vice versa)
 
 The standalone `sentinel` CLI returns exit 0 = pass, 1 = fail, 2 = undefined

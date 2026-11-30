@@ -322,6 +322,7 @@
         "InvalidPolicyRepoRef": "Invalid policy repo ref rejected: %s. Refs must not start with '-' and may contain only letters, digits, '.', '_', '/', and '-'.",
         "PolicySubdirOutsideRepo": "Policy subdirectory escapes the cloned repository: %s",
         "PolicyRepoCloneTimedOut": "Cloning the policy repository timed out after %s ms.",
-        "PolicyEngineTimedOut": "The %s process exceeded its %s ms wall-clock timeout and was terminated. This usually indicates a hung or pathological policy evaluation (e.g. a malformed bundle or a runaway policy); inspect the policy set and input."
+        "PolicyEngineTimedOut": "The %s process exceeded its %s ms wall-clock timeout and was terminated. This usually indicates a hung or pathological policy evaluation (e.g. a malformed bundle or a runaway policy); inspect the policy set and input.",
+        "OpaNestedManifest": "The policy directory has an OPA bundle manifest below its root: %s. Starting with OPA 1.23.0, OPA loads only the directory that holds the manifest and leaves out every other policy and data file without an error, so rules could be skipped. The task refuses this layout with every OPA version. If the manifest is not needed, remove it. If it describes the whole policy directory, move it to the root. If only its own directory should be used, point policyPath (or policyRepoSubdir for a git source) at that directory."
     }
 }

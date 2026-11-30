@@ -6,6 +6,7 @@ import { PolicyCase, PolicyResult } from './types';
 import { attachBoundedCapture } from './output-cap';
 import { execWithTimeout, TOOL_EXEC_TIMEOUT_MS } from './exec-timeout';
 import { withFreshSentinelCache } from './sentinel-cache';
+import { assertNoNestedManifest } from './opa-engine';
 
 /**
  * `mode: test` -- runs a policy repository's own tests and reports each test
@@ -240,6 +241,7 @@ export async function runPolicyTests(engine: string, agentPath: string, policyDi
     if (engine === 'sentinel') {
         tool.arg(['test', '-json']);
     } else if (engine === 'opa') {
+        assertNoNestedManifest(policyDir);
         // --bundle: load the policies exactly as evaluation does.
         tool.arg(['test', '--bundle', '--format=json', policyDir]);
     } else {
