@@ -1,11 +1,45 @@
 import tasks = require('azure-pipelines-task-lib/task');
 import { IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
+import path = require('path');
+import fs = require('fs');
 import { PolicyResult, PolicyCase } from './types';
 import { attachBoundedCapture } from './output-cap';
 import { execWithTimeout, TOOL_EXEC_TIMEOUT_MS } from './exec-timeout';
 
 /** One entry of `opa exec`'s `result` array: the decision for one input file. */
 export interface OpaExecEntry { path?: string; result?: unknown; error?: unknown; }
+
+/** The file names OPA reads as a bundle manifest, compared exactly. */
+const MANIFEST_NAMES: ReadonlySet<string> = new Set(['.manifest', '.manifest.pb']);
+
+/**
+ * Refuses a policy directory with an OPA bundle manifest below its root.
+ *
+ * OPA 1.23.0 loads a directory bundle from the directory that holds its manifest
+ * and leaves out every file outside it. `opa exec` and `opa test` still exit 0
+ * and print no warning, so a `deny` set that lost some of its rules could pass a
+ * plan the full policies reject. Earlier versions load the whole directory
+ * (checked with 1.22.4). They are refused too, so the result does not depend on
+ * which OPA is installed.
+ *
+ * Matches what OPA walks: regular files only, hidden directories included,
+ * symlinks not followed. A path that is not a directory is a bundle tarball,
+ * where OPA 1.23.0 rejects a nested manifest itself.
+ */
+export function assertNoNestedManifest(policyDir: string): void {
+    if (!fs.statSync(policyDir).isDirectory()) return;
+    const visit = (dir: string): void => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                visit(full);
+            } else if (dir !== policyDir && entry.isFile() && MANIFEST_NAMES.has(entry.name)) {
+                throw new Error(tasks.loc('OpaNestedManifest', full));
+            }
+        }
+    };
+    visit(policyDir);
+}
 
 /**
  * Runs `opa exec --decision <decisionPath> --bundle <policyDir> <inputFile>` and
@@ -20,6 +54,7 @@ export async function execOpaDecision(
     inputFile: string,
     decisionPath: string,
 ): Promise<{ results: OpaExecEntry[]; stdout: string }> {
+    assertNoNestedManifest(policyDir);
     const tool = tasks.tool(opaPath);
     tool.arg('exec');
     tool.arg(['--decision', decisionPath]);

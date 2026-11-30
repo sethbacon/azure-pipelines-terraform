@@ -363,6 +363,8 @@ Evaluates **OPA** or **Sentinel** policies against Terraform plan JSON (`terrafo
 
 > **Note:** Sentinel here runs as a standalone CLI, not inside HCP Terraform/Terraform Enterprise. By default policies see the **raw** `terraform show -json` document as a static import, and one `enforcement_level` (`defaultEnforcementLevel`) is applied by this task to every policy. To run a policy set written for HCP Terraform unchanged, set `hcpPolicySet: true` — see [Run an HCP Terraform policy set](docs/yaml-examples.md#run-an-hcp-terraform-policy-set).
 
+> **OPA bundle manifests:** an OPA policy directory may have a `.manifest` or `.manifest.pb` at its root, but not below it. Starting with OPA 1.23.0, OPA loads only the directory holding a nested manifest and leaves out everything else without an error, so the task refuses that layout with every OPA version, in both modes. See [Troubleshooting](docs/troubleshooting.md#opa-has-an-opa-bundle-manifest-below-its-root).
+
 | Input                     | Default          | Description                                                                                                                           |
 | ------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `mode`                    | `evaluate`       | `evaluate` checks a plan against the policies; `test` runs the policy repository's own tests (`sentinel test`, `opa test`, `tfpolicy test`) and publishes each test case. See [Test policies in their own pipeline](docs/yaml-examples.md#test-policies-in-their-own-pipeline). |
