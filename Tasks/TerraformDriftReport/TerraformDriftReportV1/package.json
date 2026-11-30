@@ -21,7 +21,7 @@
     "@4cloudguru/pipeline-task-ado": "^0.11.1",
     "@4cloudguru/pipeline-task-core": "^0.9.3",
     "@4cloudguru/terraform-drift-contract": "^1.5.0",
-    "azure-pipelines-task-lib": "^5.283.2",
+    "azure-pipelines-task-lib": "^5.283.3",
     "undici": "^6.29.1"
   },
   "overrides": {
@@ -43,6 +43,6 @@
     "nyc": "^18.0.0",
     "ts-node": "^10.9.1",
     "typescript": "^5.0.0",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.73.0"
   }
 }
