@@ -6,6 +6,13 @@
       "range": "<=4.0.7",
       "expires": "2026-12-17",
       "reason": "ReDoS in glob patterns with single-branch repeated extglobs. Every published picomatch is affected and none is patched (upstream micromatch/picomatch#194). It reaches only build and test tooling: typescript-eslint (every 8.x, through tinyglobby or fast-glob), ts-loader 9.6.2, jest and copy-webpack-plugin, all matching patterns written in this repository. See SECURITY.md."
+    },
+    {
+      "advisory": "GHSA-c6wh-w8c3-cv3g",
+      "package": "glob",
+      "range": "<=14.0.5",
+      "expires": "2027-01-08",
+      "reason": "An absolute ignore pattern is bypassed when root/cwd contains braces. The only affected copy is glob 7.2.3 under the shelljs 0.8.5 override that keeps the unpatched braces (GHSA-vfj7-8cjw-p6xm) out of the tree; shelljs 0.8.5 declares glob ^7 and no 7.x is patched. Root build tooling only (tfx-cli); shelljs passes only its own globOptions, which nothing here sets, so no ignore pattern ever reaches glob. See SECURITY.md."
     }
   ]
 }
