@@ -23,7 +23,7 @@
     "azure-pipelines-task-lib": "^5.283.3",
     "cheerio": "^1.2.0",
     "sanitize-html": "^2.18.2",
-    "undici": "^6.29.1"
+    "undici": "^6.29.2"
   },
   "overrides": {
     "diff": "^8.0.3",
@@ -33,7 +33,8 @@
     "brace-expansion": "5.0.12",
     "shelljs": "0.8.5",
     "glob@>=9.0.0 <14.0.2": "^14.0.2",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.1",
+    "css-what": "^8.1.0"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.0",
