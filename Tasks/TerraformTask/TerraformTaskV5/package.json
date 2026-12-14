@@ -25,7 +25,7 @@
     "azure-pipelines-task-lib": "^5.283.3",
     "azure-pipelines-tasks-artifacts-common": "^2.282.1",
     "azure-pipelines-tasks-securefiles-common": "^2.284.0",
-    "undici": "^6.29.1"
+    "undici": "^6.29.2"
   },
   "overrides": {
     "serialize-javascript": "^7.1.3",

@@ -23,7 +23,7 @@
     "azure-pipelines-task-lib": "^5.283.3",
     "azure-pipelines-tool-lib": "^2.283.0",
     "openpgp": "^6.3.3",
-    "undici": "^6.29.1"
+    "undici": "^6.29.2"
   },
   "overrides": {
     "serialize-javascript": "^7.1.3",
