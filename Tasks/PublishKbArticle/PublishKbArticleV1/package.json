@@ -23,7 +23,7 @@
     "azure-pipelines-task-lib": "^5.283.3",
     "cheerio": "^1.2.0",
     "sanitize-html": "^2.18.2",
-    "undici": "^6.29.1"
+    "undici": "^6.29.2"
   },
   "overrides": {
     "diff": "^8.0.3",
