@@ -4,6 +4,13 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.22.2](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.1...v1.22.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** override css-what to 8.1.0 in Markdown2Html and PublishKbArticle ([#1334](https://github.com/sethbacon/azure-pipelines-terraform/issues/1334)) ([ad821e0](https://github.com/sethbacon/azure-pipelines-terraform/commit/ad821e0b94c180c966912426b5d8dd4c88f38263))
+
 ## [1.22.1](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.0...v1.22.1) (2026-11-30)
 
 
