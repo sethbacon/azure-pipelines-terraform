@@ -4,6 +4,13 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.22.3](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.2...v1.22.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** patch semver for GHSA-rfgr-cjwv-66j6 ([#1337](https://github.com/sethbacon/azure-pipelines-terraform/issues/1337)) ([2377027](https://github.com/sethbacon/azure-pipelines-terraform/commit/2377027cf6f617686f4a49768b6f318fbc824e8d))
+
 ## [1.22.2](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.1...v1.22.2) (2026-12-14)
 
 
