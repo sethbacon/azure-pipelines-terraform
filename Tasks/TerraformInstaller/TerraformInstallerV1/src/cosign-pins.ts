@@ -12,10 +12,16 @@
  * something; this table is what "hashed itself" means.
  *
  * PROVENANCE OF THESE DIGESTS -- DO NOT HAND-EDIT, RE-FETCH.
- *   source file: https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign_checksums.txt
- *   release tag: v3.1.3   (published 2026-08-06)
- *   fetched:     2026-09-08 (verbatim, via curl; the six entries below are copied
+ *   source file: https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign_checksums.txt
+ *   release tag: v3.1.7   (published 2026-12-17)
+ *   fetched:     2026-12-21 (verbatim, via curl; the six entries below are copied
  *                unmodified from that file's `cosign-<os>-<arch>[.exe]` rows)
+ *   verified:    the file's Sigstore bundle (cosign_checksums.txt.sigstore.json)
+ *                with the previously pinned cosign v3.1.3, against the identity
+ *                cosign's own release-verification docs give
+ *                (keyless@projectsigstore.iam.gserviceaccount.com, issuer
+ *                https://accounts.google.com); each of the six assets was also
+ *                downloaded and hashed against it
  *
  * Every digest below is the digest of the RAW RELEASE ASSET as published --
  * cosign ships the executable itself, not an archive, so the file this task
@@ -35,13 +41,13 @@
  */
 
 /** The pinned sigstore/cosign release tag, exactly as it appears in the download URL. */
-export const COSIGN_PINNED_TAG = 'v3.1.3';
+export const COSIGN_PINNED_TAG = 'v3.1.7';
 
 /** The same release without the leading `v` -- the tool-cache version key. */
-export const COSIGN_PINNED_VERSION = '3.1.3';
+export const COSIGN_PINNED_VERSION = '3.1.7';
 
 /** Publication date (UTC) of COSIGN_PINNED_TAG, as reported by the GitHub releases API. */
-export const COSIGN_PINNED_RELEASE_DATE = '2026-08-06';
+export const COSIGN_PINNED_RELEASE_DATE = '2026-12-17';
 
 /** Staleness budget enforced by the weekly `cosign-pin-freshness` job. */
 export const COSIGN_PIN_MAX_MINORS_BEHIND = 2;
@@ -66,12 +72,12 @@ export const COSIGN_PIN_MAX_DAYS_BEHIND = 120;
  * is what the rest of this repository's lookup tables already use.
  */
 const COSIGN_ASSET_SHA256: ReadonlyMap<string, string> = new Map([
-    ['cosign-darwin-amd64', '2347488e5d5b25336644024dfeca5601b190e91197a71a917bda44744aff106c'],
-    ['cosign-darwin-arm64', '5cf948c2f4dfe59687bdd0b8523709067383e03982cc543475c8a7dc70e92a76'],
-    ['cosign-linux-amd64', '4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71'],
-    ['cosign-linux-arm', '3275e61b43a45aa56a6242b49475d8a01874a07469c08fc32d027ba554996e4c'],
-    ['cosign-linux-arm64', 'c5d324e091826b0d7a78eb16fef316450b4eb9aaec045611c08ba06f5e73220a'],
-    ['cosign-windows-amd64.exe', '9fe59be0eca1271873ce019061335eb1ac419b7059202e797828467ddabe33be'],
+    ['cosign-darwin-amd64', '95e7b4de8ede9874d7e3550e80ba792341490fa6ad33b8dd704dec9fa86943b6'],
+    ['cosign-darwin-arm64', 'b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522'],
+    ['cosign-linux-amd64', '51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe'],
+    ['cosign-linux-arm', '7dd158cb3845c25ff11f5c77b5aaaba22aa8cfeba4c891df0b7480127aca96ad'],
+    ['cosign-linux-arm64', 'c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977'],
+    ['cosign-windows-amd64.exe', 'be12bfd0f59136ea1c044edbca976a15b448a931239c58e020edc90dd6721695'],
 ]);
 
 export interface CosignPin {
