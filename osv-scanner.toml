@@ -1,0 +1,8 @@
+# OSV-Scanner reads this file only for the lockfile beside it: the root
+# package-lock.json, which holds the build and publish toolchain. No task
+# lockfile is filtered. Each entry is reasoned in SECURITY.md.
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-03-31
+reason = "glob 7.2.3 under the shelljs 0.8.5 override (tfx-cli build tooling only): no patched 7.x exists, and no ignore pattern ever reaches glob. Remove with the shelljs override once braces ships a fix. See SECURITY.md."
