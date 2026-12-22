@@ -15,7 +15,7 @@
     "demands": [],
     "version": {
         "Major": "5",
-        "Minor": "323",
+        "Minor": "324",
         "Patch": "0"
     },
     "minimumAgentVersion": "4.265.1",
