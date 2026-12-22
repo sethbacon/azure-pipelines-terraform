@@ -24,7 +24,7 @@ import {
  * task can run on either has an entry or is explicitly unrepresentable (in which
  * case the caller must fail closed rather than fall back to PATH).
  *
- * Freshness of the pin itself — is v3.1.3 still current? — is not knowable offline
+ * Freshness of the pin itself — is v3.1.7 still current? — is not knowable offline
  * either; `.github/workflows/weekly-security.yml`'s `cosign-pin-freshness` job owns
  * that, and the budget constants it enforces are asserted here so a silent widening
  * of the window shows up as a test change.
