@@ -4,6 +4,14 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.22.4](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.3...v1.22.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** override parse5 to 8.1.1 for GHSA-wp8c-jm64-5g84 ([#1348](https://github.com/sethbacon/azure-pipelines-terraform/issues/1348)) ([cc5804e](https://github.com/sethbacon/azure-pipelines-terraform/commit/cc5804e2d3debc7ef1cd4c6fac3ccff77982e34e))
+* **installers:** rotate the pinned cosign to v3.1.7 ([#1346](https://github.com/sethbacon/azure-pipelines-terraform/issues/1346)) ([a003e41](https://github.com/sethbacon/azure-pipelines-terraform/commit/a003e416f857312fce6691b9c71d3e01fe2f9d1f))
+
 ## [1.22.3](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.2...v1.22.3) (2026-12-18)
 
 
