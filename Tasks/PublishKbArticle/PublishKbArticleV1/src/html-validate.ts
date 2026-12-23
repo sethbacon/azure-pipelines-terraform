@@ -1,7 +1,6 @@
 import * as fs from 'fs';
-import { load } from 'cheerio';
 import { normalizeUriForSchemeCheck, isDangerousUriScheme, isDangerousMetaRefresh, URI_BEARING_ATTRIBUTES, DANGEROUS_TAGS, cssHasDangerousConstruct } from './uri-scheme-guard';
-import { sanitizeRenderedHtml } from './html-sanitizer';
+import { loadHtml, sanitizeRenderedHtml } from './html-sanitizer';
 import tasks = require('azure-pipelines-task-lib/task');
 
 /**
@@ -25,7 +24,7 @@ export const MAX_HTML_FILE_BYTES = 10 * 1024 * 1024;
  * upstream markdown source) simply opt out of XSS protection entirely.
  */
 export function validateHtmlContent(html: string, force: boolean = false): void {
-    const $ = load(html);
+    const $ = loadHtml(html);
     const parsedHtml = $.html();
 
     // Content-loss heuristic: parsed output should be at least 50% the length of input
@@ -270,7 +269,7 @@ const HEAD_ALLOWED_TAGS = new Set(['title', 'meta', 'style']);
 export function sanitizeHtmlForPublish(html: string): string {
     // Split head/body with the SAME real parser (cheerio/parse5) that
     // validateHtmlContent uses -- never a byte-offset regex (see the doc comment).
-    const $ = load(html);
+    const $ = loadHtml(html);
     const sanitizedBody = sanitizeRenderedHtml($('body').html() ?? '');
 
     // Fragment vs. full-document selects OUTPUT SHAPE only (a fragment keeps its

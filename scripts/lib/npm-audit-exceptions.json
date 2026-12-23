@@ -4,6 +4,7 @@
       "advisory": "GHSA-fc5q-39xc-vjpf",
       "package": "picomatch",
       "range": "<=4.0.7",
+      "scope": "development",
       "expires": "2026-12-17",
       "reason": "ReDoS in glob patterns with single-branch repeated extglobs. Every published picomatch is affected and none is patched (upstream micromatch/picomatch#194). It reaches only build and test tooling: typescript-eslint (every 8.x, through tinyglobby or fast-glob), ts-loader 9.6.2, jest and copy-webpack-plugin, all matching patterns written in this repository. See SECURITY.md."
     },
@@ -11,8 +12,57 @@
       "advisory": "GHSA-c6wh-w8c3-cv3g",
       "package": "glob",
       "range": "<=14.0.5",
+      "scope": "development",
       "expires": "2027-01-08",
       "reason": "An absolute ignore pattern is bypassed when root/cwd contains braces. The only affected copy is glob 7.2.3 under the shelljs 0.8.5 override that keeps the unpatched braces (GHSA-vfj7-8cjw-p6xm) out of the tree; shelljs 0.8.5 declares glob ^7 and no 7.x is patched. Root build tooling only (tfx-cli); shelljs passes only its own globOptions, which nothing here sets, so no ignore pattern ever reaches glob. See SECURITY.md."
+    },
+    {
+      "advisory": "GHSA-42h4-gpjh-8xhf",
+      "package": "domutils",
+      "range": ">=1.3.0 <=4.0.2",
+      "scope": "production",
+      "expires": "2027-03-23",
+      "reason": "Reachable through cheerio; bounded by the 512-level depth limit in html-sanitizer.ts loadHtml(), which refuses the input first. cheerio passes removeSubsets() a single root, so document width does not matter. Patched only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+    },
+    {
+      "advisory": "GHSA-qx47-vpjg-465w",
+      "package": "domutils",
+      "range": ">=3.1.0 <=4.0.2",
+      "scope": "production",
+      "expires": "2027-03-23",
+      "reason": "Reachable through cheerio; bounded by the 512-level depth limit in html-sanitizer.ts loadHtml(), which refuses the input first. Patched only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+    },
+    {
+      "advisory": "GHSA-f3vc-4w2g-4762",
+      "package": "domutils",
+      "range": ">=1.1.0 <=4.0.2",
+      "scope": "production",
+      "expires": "2027-03-23",
+      "reason": "Reachable through cheerio; bounded by the 512-level depth limit in html-sanitizer.ts loadHtml(), which refuses the input first. Patched only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+    },
+    {
+      "advisory": "GHSA-5pwf-qwq7-cwxj",
+      "package": "domutils",
+      "range": ">=1.0.0 <=4.0.2",
+      "scope": "production",
+      "expires": "2027-03-23",
+      "reason": "Not called: neither the tasks nor the cheerio code they use reaches it. Patched only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+    },
+    {
+      "advisory": "GHSA-pvqx-4ghw-x6gp",
+      "package": "domutils",
+      "range": ">=1.5.0 <=4.0.2",
+      "scope": "production",
+      "expires": "2027-03-23",
+      "reason": "Not called: neither the tasks nor the cheerio code they use reaches it. The depth limit bounds it as well. Patched only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+    },
+    {
+      "advisory": "GHSA-67qx-9g9r-35qr",
+      "package": "domutils",
+      "range": ">=2.8.0 <=4.0.2",
+      "scope": "production",
+      "expires": "2027-03-23",
+      "reason": "Not called: neither the tasks nor the cheerio code they use reaches it. getFeed() is only for RSS and Atom input. Patched only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
     }
   ]
 }

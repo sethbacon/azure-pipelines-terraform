@@ -29,6 +29,7 @@ import './RetryL0';
 // Direct unit tests for the shared html-sanitizer.ts allowlist policy and
 // sanitizeHtmlForPublish's full-document <body> extraction/splice (#820/#835).
 import './AllowlistSanitizerL0';
+import './NestingDepthL0';
 // This task's behavioural rows of the cross-task output-boundary class table
 // (the structural half lives in TerraformTaskV5/Tests/OutputBoundaryClassL0.ts).
 import './OutputBoundaryClassL0';
