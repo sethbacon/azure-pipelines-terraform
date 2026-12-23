@@ -135,7 +135,7 @@ jobs:
       # Its mutation self-test moved with it and runs in that repository's CI
       # beside the implementation, rather than here beside a fork of it.
       - name: Shared-module pins in lockstep (#1108 class signature)
-        uses: 4cloudguru/shared-workflows/.github/actions/check-shared-module-pins@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-shared-module-pins@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           # 2026-09-11: node .github/actions/check-shared-module-pins/check-shared-module-pins.js . --json
           #             -> scanned 11
@@ -151,7 +151,7 @@ jobs:
       # build-and-test-installer-v1, build-and-test-policy-installer-v1 and
       # build-and-test-docs-installer-v1 below.
       - name: Validate egress authorization (SSRF class signature)
-        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           # 2026-09-11: node .github/actions/check-egress-authorization/check-egress-authorization.js . --json
           #             -> sites 48
@@ -169,7 +169,7 @@ jobs:
       # "looked and found none" apart from "looked nowhere". A legitimate move
       # in the count is a one-line edit in the same PR that moved it.
       - name: Validate enforced disciplines (documented-but-unenforced class signature)
-        uses: 4cloudguru/shared-workflows/.github/actions/check-enforced-disciplines@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-enforced-disciplines@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
       # NO `Self-test check-proxy-parity.js` STEP HERE ANY MORE, and the absence
       # is deliberate rather than an omission. That gate has been wrong twice --
       # once reporting no call sites for a task that makes them, once
@@ -181,19 +181,19 @@ jobs:
       # against the bytes every consumer actually calls -- one place instead of
       # three hand-copies.
       - name: Validate outbound proxy parity (sibling packer #196 class signature)
-        uses: 4cloudguru/shared-workflows/.github/actions/check-proxy-parity@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-proxy-parity@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           # 2026-09-10: node .github/actions/check-proxy-parity/check-proxy-parity.js . --json -> sites 22
           min-sites: 22
       - name: Validate artifact trust (#65/#78/#136/#198/#204 class signature)
-        uses: 4cloudguru/shared-workflows/.github/actions/check-artifact-trust@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-artifact-trust@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           # 2026-10-06: node .github/actions/check-artifact-trust/check-artifact-trust.js . --json
           #             -> sites 69, scanned 108
           min-scanned: 108
           min-sites: 69
       - name: Validate provider auth parity (#97 fail-open class signature)
-        uses: 4cloudguru/shared-workflows/.github/actions/auth-parity-matrix@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/auth-parity-matrix@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           # 2026-09-10: node .github/actions/auth-parity-matrix/auth-parity-matrix.cjs . --json
           #             -> cells 95, scanned 89
@@ -204,7 +204,7 @@ jobs:
       # that repository's CI. Four hand-copies of this 844-line script existed
       # across the estate and had already drifted three ways.
       - name: Validate documented claims against the code
-        uses: 4cloudguru/shared-workflows/.github/actions/check-docs-claims@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-docs-claims@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           # 2026-09-11: node .github/actions/check-docs-claims/check-docs-claims.js . --json
           #             -> enumerated controls 6 + ciJobs 17 + fileTables 7 + pathRefs 67
@@ -322,13 +322,13 @@ jobs:
       # NOT inherit it -- without it each gate would analyse the task directory
       # instead of the repository.
       - name: Provide the outbound proxy parity gate to the L0 suite
-        uses: 4cloudguru/shared-workflows/.github/actions/check-proxy-parity@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-proxy-parity@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           root: ${{ github.workspace }}
           # 2026-09-10: node .github/actions/check-proxy-parity/check-proxy-parity.js . --json -> sites 22
           min-sites: 22
       - name: Provide the provider auth parity gate to the L0 suite
-        uses: 4cloudguru/shared-workflows/.github/actions/auth-parity-matrix@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/auth-parity-matrix@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           root: ${{ github.workspace }}
           # 2026-09-10: node .github/actions/auth-parity-matrix/auth-parity-matrix.cjs . --json
@@ -561,7 +561,7 @@ jobs:
       # explicit because a composite action's steps do not inherit this job's
       # `defaults.run.working-directory`.
       - name: Provide the artifact trust gate to the L0 suite
-        uses: 4cloudguru/shared-workflows/.github/actions/check-artifact-trust@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-artifact-trust@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           root: ${{ github.workspace }}
           # 2026-10-06: node .github/actions/check-artifact-trust/check-artifact-trust.js . --json
@@ -573,7 +573,7 @@ jobs:
       # composite hands the suite a PATH through
       # SHARED_GATE_CHECK_EGRESS_AUTHORIZATION exactly as the one above does.
       - name: Provide the egress authorization gate to the L0 suite
-        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           root: ${{ github.workspace }}
           # 2026-09-11: node .github/actions/check-egress-authorization/check-egress-authorization.js . --json
@@ -919,7 +919,7 @@ jobs:
       # inherit it -- without it the gate would analyse the task directory instead
       # of the repository.
       - name: Provide the egress authorization gate to the L0 suite
-        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           root: ${{ github.workspace }}
           # 2026-09-11: node .github/actions/check-egress-authorization/check-egress-authorization.js . --json
@@ -1265,7 +1265,7 @@ jobs:
       # inherit it -- without it the gate would analyse the task directory instead
       # of the repository.
       - name: Provide the egress authorization gate to the L0 suite
-        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/check-egress-authorization@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           root: ${{ github.workspace }}
           # 2026-09-11: node .github/actions/check-egress-authorization/check-egress-authorization.js . --json
@@ -1726,7 +1726,7 @@ jobs:
   # not because there was nothing to report. The shared job scans the repository.
   workflow-security:
     name: Workflow Security
-    uses: 4cloudguru/shared-workflows/.github/workflows/workflow-security.yml@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+    uses: 4cloudguru/shared-workflows/.github/workflows/workflow-security.yml@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
     with:
       # release.yml calls this workflow at the commit it is about to publish;
       # the linters have to read that commit, not the run's default.
@@ -1752,5 +1752,5 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: 4cloudguru/shared-workflows/.github/workflows/workflow-security-record.yml@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+    uses: 4cloudguru/shared-workflows/.github/workflows/workflow-security-record.yml@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
 
