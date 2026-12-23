@@ -75,7 +75,7 @@ jobs:
             --recursive
             .
             --format=table
-            --output=osv-results.txt
+            --output-file=osv-results.txt
 
       # Surface the scan result in the run's Summary tab so a reviewer sees the
       # findings (or a clean result) without opening the step logs. Runs even
