@@ -237,7 +237,7 @@ jobs:
       # as "Breaking-change footers survive the squash", so no branch protection
       # moves.
       - name: Count breaking-change declarations across this PR's commits
-        uses: 4cloudguru/shared-workflows/.github/actions/breaking-change-footers@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/breaking-change-footers@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           gh-token: ${{ secrets.GITHUB_TOKEN }}
           pr-number: ${{ github.event.pull_request.number }}
@@ -265,7 +265,7 @@ jobs:
           persist-credentials: false
 
       - name: Parse the commit this PR would squash into main
-        uses: 4cloudguru/shared-workflows/.github/actions/commit-message-check@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/commit-message-check@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           gh-token: ${{ secrets.GITHUB_TOKEN }}
           pr-number: ${{ github.event.pull_request.number }}
