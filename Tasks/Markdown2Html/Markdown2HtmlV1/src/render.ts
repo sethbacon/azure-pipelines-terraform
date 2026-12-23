@@ -6,9 +6,8 @@
 
 import path = require('path');
 import MarkdownIt = require('markdown-it');
-import * as cheerio from 'cheerio';
 import hljs from 'highlight.js';
-import { applyAllowlistSanitizer, sanitizeRenderedHtml } from './html-sanitizer';
+import { applyAllowlistSanitizer, loadHtml, sanitizeRenderedHtml } from './html-sanitizer';
 
 export { applyAllowlistSanitizer, sanitizeRenderedHtml };
 
@@ -164,7 +163,7 @@ export interface TocResult {
  * Returns { toc, html } where html has ids injected.
  */
 export function buildToc(html: string): TocResult {
-    const $ = cheerio.load(html, { xmlMode: false });
+    const $ = loadHtml(html);
     const headings = $('h1, h2, h3').toArray();
 
     if (headings.length === 0) {

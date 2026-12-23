@@ -53,12 +53,14 @@ const accepted = {
   advisory: 'GHSA-fc5q-39xc-vjpf',
   package: 'picomatch',
   range: '<=4.0.7',
+  scope: 'development',
   expires: '2026-12-17',
   reason: 'test',
 }
 
 function run(argv, { stdout = report(), status = 0, stderr = '', exceptions = [accepted], today = '2026-11-17' } = {}) {
   const lines = []
+  const seen = []
   const log = console.log
   const err = console.error
   const write = process.stdout.write
@@ -68,8 +70,8 @@ function run(argv, { stdout = report(), status = 0, stderr = '', exceptions = [a
   process.stdout.write = (s) => lines.push(String(s)) || true
   process.stderr.write = (s) => lines.push(String(s)) || true
   try {
-    const code = main(argv, { runAudit: () => ({ status, stdout, stderr }), today, exceptionsFile: exceptionsFile(exceptions) })
-    return { code, out: lines.join('\n') }
+    const code = main(argv, { runAudit: (production) => { seen.push(production); return { status, stdout, stderr } }, today, exceptionsFile: exceptionsFile(exceptions) })
+    return { code, out: lines.join('\n'), seen }
   } finally {
     console.log = log
     console.error = err
@@ -107,6 +109,20 @@ const cases = [
     assert.strictEqual(r.code, 1, r.out)
     assert.match(r.out, /expired on 2026-12-17/)
   }],
+  ['a production audit ignores a development exception', () => {
+    const r = run(['--audit-level=moderate', '--omit=dev'], { stdout: report(PICOMATCH), status: 1 })
+    assert.strictEqual(r.code, 1, r.out)
+    assert.match(r.out, /covers development dependencies only/)
+  }],
+  ['a production exception applies to both audits, and --omit=dev reaches npm', () => {
+    const exceptions = [{ ...accepted, scope: 'production' }]
+    const prod = run(['--audit-level=moderate', '--omit=dev'], { stdout: report(PICOMATCH), status: 1, exceptions })
+    assert.strictEqual(prod.code, 0, prod.out)
+    assert.deepStrictEqual(prod.seen, [true])
+    const full = run(['--audit-level=moderate'], { stdout: report(PICOMATCH), status: 1, exceptions })
+    assert.strictEqual(full.code, 0, full.out)
+    assert.deepStrictEqual(full.seen, [false])
+  }],
   ['an exception for another package does not apply', () => {
     const r = run(['--audit-level=moderate'], { stdout: report({ ...PICOMATCH, name: 'micromatch' }), status: 1 })
     assert.strictEqual(r.code, 1, r.out)
@@ -135,14 +151,17 @@ const cases = [
   ['a missing or unknown --audit-level is a usage error', () => {
     assert.strictEqual(run([]).code, 2)
     assert.strictEqual(run(['--audit-level=severe']).code, 2)
-    assert.strictEqual(run(['--audit-level=moderate', '--omit=dev']).code, 2)
+    assert.strictEqual(run(['--omit=dev']).code, 2)
+    assert.strictEqual(run(['--audit-level=moderate', '--omit=optional']).code, 2)
+    assert.strictEqual(run(['--audit-level=moderate', '--omit=dev', '--json']).code, 2)
   }],
   ['a malformed exception is refused', () => {
     for (const bad of [
       { ...accepted, expires: '2026-02-30' },
       { ...accepted, advisory: 'CVE-2026-1' },
       { ...accepted, reason: ' ' },
-      { advisory: accepted.advisory, package: 'picomatch', range: '<=4.0.7', expiry: '2026-12-17', reason: 'typo' },
+      { ...accepted, scope: 'prod' },
+      { advisory: accepted.advisory, package: 'picomatch', range: '<=4.0.7', scope: 'development', expiry: '2026-12-17', reason: 'typo' },
     ]) {
       assert.throws(() => run(['--audit-level=moderate'], { exceptions: [bad] }), /exceptions\[0\]/, JSON.stringify(bad))
     }

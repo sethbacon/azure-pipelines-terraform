@@ -1438,13 +1438,16 @@ jobs:
           node-version: "24"
       - name: Install dependencies
         run: npm ci --ignore-scripts
+      # Through scripts/npm-audit-gate.js, unlike the other tasks: this one ships
+      # cheerio, whose domutils advisories have no compatible fix. Only exceptions
+      # scoped "production" apply here (SECURITY.md).
       - name: Audit production dependencies
         shell: pwsh
         run: |
           $maxAttempts = 3
           for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
             $logFile = Join-Path $env:RUNNER_TEMP "npm-audit-prod-$attempt.log"
-            & npm audit --omit=dev --audit-level=moderate 2>&1 | Tee-Object -FilePath $logFile
+            & node "$env:GITHUB_WORKSPACE/scripts/npm-audit-gate.js" --audit-level=moderate --omit=dev 2>&1 | Tee-Object -FilePath $logFile
             $exitCode = $LASTEXITCODE
             $outputText = Get-Content -Path $logFile -Raw
 
@@ -1542,13 +1545,16 @@ jobs:
           node-version: "24"
       - name: Install dependencies
         run: npm ci --ignore-scripts
+      # Through scripts/npm-audit-gate.js, unlike the other tasks: this one ships
+      # cheerio, whose domutils advisories have no compatible fix. Only exceptions
+      # scoped "production" apply here (SECURITY.md).
       - name: Audit production dependencies
         shell: pwsh
         run: |
           $maxAttempts = 3
           for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
             $logFile = Join-Path $env:RUNNER_TEMP "npm-audit-prod-$attempt.log"
-            & npm audit --omit=dev --audit-level=moderate 2>&1 | Tee-Object -FilePath $logFile
+            & node "$env:GITHUB_WORKSPACE/scripts/npm-audit-gate.js" --audit-level=moderate --omit=dev 2>&1 | Tee-Object -FilePath $logFile
             $exitCode = $LASTEXITCODE
             $outputText = Get-Content -Path $logFile -Raw
 

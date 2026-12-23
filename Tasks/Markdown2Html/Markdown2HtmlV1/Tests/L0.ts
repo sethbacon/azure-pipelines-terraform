@@ -34,6 +34,7 @@ import './DangerousTagsRemovalL0';
 import './DataImageSvgXmlStrippingL0';
 import './CssEscapeBypassL0';
 import './AllowlistSanitizerL0';
+import './NestingDepthL0';
 import './MetaRefreshExternalOriginL0';
 import './PrototypeSafeLookupClassL0';
 // End-to-end coverage for index.ts's SIGTERM/SIGINT/uncaughtException/

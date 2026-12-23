@@ -2,7 +2,7 @@
 // `npm audit --audit-level=<level>`, with reviewed exceptions.
 //
 // Usage (from a directory with a package-lock.json):
-//   node <repo>/scripts/npm-audit-gate.js --audit-level=moderate
+//   node <repo>/scripts/npm-audit-gate.js --audit-level=moderate [--omit=dev]
 //
 // npm audit cannot except a single advisory, so an advisory that no published
 // release fixes fails every build until upstream ships one. This gate runs
@@ -13,6 +13,10 @@
 // again, when any of those no longer holds: in particular when the advisory's
 // range changes, which is what happens when a patched release is published.
 // SECURITY.md records why each exception was accepted.
+//
+// Each exception also has a scope. "development" was reviewed for build and test
+// tooling only, so a production audit (--omit=dev) ignores it and still fails;
+// "production" was reviewed for code that ships, and applies to both audits.
 //
 // Anything the gate cannot read fails it: output that is not npm's JSON report,
 // an error report (a network failure prints its code, which the CI step's retry
@@ -27,7 +31,8 @@ const { npmCli } = require('./for-each-task')
 
 const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical']
 const EXCEPTIONS_FILE = path.join(__dirname, 'lib', 'npm-audit-exceptions.json')
-const EXCEPTION_KEYS = ['advisory', 'package', 'range', 'expires', 'reason']
+const EXCEPTION_KEYS = ['advisory', 'package', 'range', 'scope', 'expires', 'reason']
+const SCOPES = ['development', 'production']
 
 function loadExceptions(file) {
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -44,6 +49,7 @@ function loadExceptions(file) {
     for (const k of ['package', 'range', 'reason']) {
       if (typeof e[k] !== 'string' || !e[k].trim()) throw new Error(`${where}: ${k} must be a non-empty string`)
     }
+    if (!SCOPES.includes(e.scope)) throw new Error(`${where}: scope must be ${SCOPES.join(' or ')}`)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.expires) || new Date(`${e.expires}T00:00:00Z`).toISOString().slice(0, 10) !== e.expires) {
       throw new Error(`${where}: expires must be a date, YYYY-MM-DD`)
     }
@@ -79,8 +85,9 @@ function advisoriesIn(report) {
 }
 
 // Splits the report's advisories at or above `level` into those an exception
-// accepts and those that fail the gate. `today` is YYYY-MM-DD (UTC).
-function evaluate(report, exceptions, level, today) {
+// accepts and those that fail the gate. `today` is YYYY-MM-DD (UTC). `production`
+// is true for an --omit=dev audit, which accepts only production-scoped exceptions.
+function evaluate(report, exceptions, level, today, production = false) {
   const threshold = SEVERITIES.indexOf(level)
   if (threshold < 0) throw new Error(`unknown audit level '${level}'`)
   const accepted = []
@@ -95,6 +102,8 @@ function evaluate(report, exceptions, level, today) {
     const exception = exceptions.find((e) => e.advisory === adv.id)
     if (!exception) {
       blocking.push({ adv, why: 'no exception covers it' })
+    } else if (production && exception.scope !== 'production') {
+      blocking.push({ adv, why: 'its exception covers development dependencies only, and this is a production audit' })
     } else if (exception.package !== adv.name) {
       blocking.push({ adv, why: `the exception is for ${exception.package}, not ${adv.name}` })
     } else if (exception.range !== adv.range) {
@@ -111,8 +120,8 @@ function evaluate(report, exceptions, level, today) {
   return { accepted, blocking }
 }
 
-function runNpmAudit() {
-  const run = spawnSync(process.execPath, [npmCli(), 'audit', '--json'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+function runNpmAudit(production) {
+  const run = spawnSync(process.execPath, [npmCli(), 'audit', '--json', ...(production ? ['--omit=dev'] : [])], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
   if (run.error) throw run.error
   return { status: run.status, stdout: run.stdout, stderr: run.stderr }
 }
@@ -122,14 +131,15 @@ function runNpmAudit() {
 function main(argv, deps = {}) {
   const runAudit = deps.runAudit || runNpmAudit
   const today = deps.today || new Date().toISOString().slice(0, 10)
-  const level = SEVERITIES.find((l) => argv.length === 1 && argv[0] === `--audit-level=${l}`)
+  const production = argv[1] === '--omit=dev'
+  const level = SEVERITIES.find((l) => argv.length === (production ? 2 : 1) && argv[0] === `--audit-level=${l}`)
   if (!level) {
-    console.error(`usage: npm-audit-gate.js --audit-level=<${SEVERITIES.join('|')}>`)
+    console.error(`usage: npm-audit-gate.js --audit-level=<${SEVERITIES.join('|')}> [--omit=dev]`)
     return 2
   }
   const exceptions = loadExceptions(deps.exceptionsFile || EXCEPTIONS_FILE)
 
-  const run = runAudit()
+  const run = runAudit(production)
   let report
   try {
     report = JSON.parse(run.stdout)
@@ -145,7 +155,7 @@ function main(argv, deps = {}) {
     return run.status || 1
   }
 
-  const { accepted, blocking } = evaluate(report, exceptions, level, today)
+  const { accepted, blocking } = evaluate(report, exceptions, level, today, production)
   const describe = (adv) => `${adv.id} ${adv.name} ${adv.range} (${adv.severity}): ${adv.title} [${adv.nodes.join(', ')}]`
   for (const { adv, exception } of accepted) {
     console.log(`Accepted until ${exception.expires}: ${describe(adv)}. See scripts/lib/npm-audit-exceptions.json and SECURITY.md.`)
