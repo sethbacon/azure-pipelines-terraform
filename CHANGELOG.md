@@ -4,6 +4,14 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.22.5](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.4...v1.22.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** update postcss-selector-parser for GHSA-67xj-gfww-g738 ([#1352](https://github.com/sethbacon/azure-pipelines-terraform/issues/1352)) ([d34e94f](https://github.com/sethbacon/azure-pipelines-terraform/commit/d34e94f20cf962cee89aded39285996eb7a69e44))
+* refuse deeply nested HTML and accept the unfixable domutils advisories ([#1354](https://github.com/sethbacon/azure-pipelines-terraform/issues/1354)) ([50d927e](https://github.com/sethbacon/azure-pipelines-terraform/commit/50d927ecc7d7ff3565e7fd9a5d6c495dc47b6063))
+
 ## [1.22.4](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.3...v1.22.4) (2026-12-22)
 
 
