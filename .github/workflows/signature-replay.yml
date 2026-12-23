@@ -49,7 +49,7 @@ concurrency:
 
 jobs:
   replay:
-    uses: 4cloudguru/shared-workflows/.github/workflows/signature-replay.yml@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+    uses: 4cloudguru/shared-workflows/.github/workflows/signature-replay.yml@b8caef66f5a00971b5cc525509228c73143143f1 # v1.30.1
     # Exactly one secret, named. NOT `secrets: inherit`.
     secrets:
       SUITE_READ_APP_KEY: ${{ secrets.SUITE_READ_APP_KEY }}
