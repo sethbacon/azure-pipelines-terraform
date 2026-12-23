@@ -21,4 +21,4 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: 4cloudguru/shared-workflows/.github/workflows/dependabot-ci-health.yml@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+    uses: 4cloudguru/shared-workflows/.github/workflows/dependabot-ci-health.yml@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2

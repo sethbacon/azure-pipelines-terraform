@@ -517,7 +517,7 @@ jobs:
       # blocks publication too. Shared with azure-pipelines-packer and
       # azure-pipelines-release-docs.
       - name: Verify VSIX signature before release
-        uses: 4cloudguru/shared-workflows/.github/actions/verify-vsix-signature@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/verify-vsix-signature@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           certificate-identity-regexp: '^https://github\.com/sethbacon/azure-pipelines-terraform/\.github/workflows/release\.yml@refs/(tags/v[0-9]+\.[0-9]+\.[0-9]+|heads/main)$'
       - name: Create draft GitHub Release
@@ -631,7 +631,7 @@ jobs:
       # azure-pipelines-packer (which had no equivalent gate at all before
       # this) and azure-pipelines-release-docs.
       - name: Verify VSIX signature before publish
-        uses: 4cloudguru/shared-workflows/.github/actions/verify-vsix-signature@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/verify-vsix-signature@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           certificate-identity-regexp: '^https://github\.com/sethbacon/azure-pipelines-terraform/\.github/workflows/release\.yml@refs/(tags/v[0-9]+\.[0-9]+\.[0-9]+|heads/main)$'
       # Authenticate to Microsoft Entra via GitHub OIDC (federated credential) —
@@ -672,7 +672,7 @@ jobs:
         # and azure-pipelines-release-docs so a fix lands in all three the next
         # time each bumps this pin, rather than needing three separate PRs the
         # way v1.15.2's fix did.
-        uses: 4cloudguru/shared-workflows/.github/actions/publish-marketplace@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/publish-marketplace@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           vsix-path: ${{ steps.mint-token.outputs.vsix-file }}
           marketplace-token: ${{ steps.mint-token.outputs.token }}

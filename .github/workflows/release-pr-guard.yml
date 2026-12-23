@@ -125,7 +125,7 @@ jobs:
       # rather than from the event payload, so it needs nothing from this
       # repository's tree.
       - name: Grade the release pull request
-        uses: 4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           mode: pull-request
           gh-token: ${{ secrets.GITHUB_TOKEN }}
@@ -157,7 +157,7 @@ jobs:
           egress-policy: audit
 
       - name: Re-grade every open pull request and republish the verdict
-        uses: 4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           mode: link-regrade
           gh-token: ${{ secrets.GITHUB_TOKEN }}
@@ -188,7 +188,7 @@ jobs:
           egress-policy: audit
 
       - name: Grade the merge and reopen anything it closed by mistake
-        uses: 4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords@51b396a2f7035e9358ebbd942425cc31bb9b81c9 # v1.30.0
+        uses: 4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
           mode: merge-backstop
           gh-token: ${{ secrets.GITHUB_TOKEN }}
