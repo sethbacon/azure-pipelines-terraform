@@ -40,6 +40,7 @@ import './PrototypeSafeLookupClassL0';
 // End-to-end coverage for index.ts's SIGTERM/SIGINT/uncaughtException/
 // unhandledRejection registration (#1113).
 import './SignalHandlerL0';
+import './PathContainmentL0';
 
 // ---------------------------------------------------------------------------
 // Helpers
