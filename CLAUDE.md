@@ -427,7 +427,7 @@ Output variables: `kbArticleId`, `kbArticleNumber`, `kbWorkflowState`.
 ## task.json Schema Key Points
 
 - `id` is the fork's own TerraformTask GUID (`981E87CD-B686-4A9E-B09E-B4AFDEDF126B`), deliberately distinct from the upstream MS DevLabs `FE504ACC-6115-40CB-89FF-191386B5E7BF` — that distinct GUID is what enables the documented side-by-side install. (The legacy `custom-terraform-release-task` contribution id in `azure-devops-extension.json` is a cosmetic carryover that points at the same TerraformTaskV5 folder.)
-- `execution` targets `Node24` with a `Node20_1` fallback across all tasks — Node 24 is preferred, and the `Node20_1` handler (re-added 2026-07-05, #380) lets older on-prem/air-gapped agents that lack the Node 24 runner degrade gracefully instead of failing to find a handler. A task's `Minor` must be bumped for agents to re-fetch a handler change
+- `execution` targets `Node24` only, in every task: `minimumAgentVersion` is 4.265.1, the first agent with Node 24, and Microsoft removes Node 20 from the agent on February 1, 2027. A task's `Minor` must be bumped for agents to re-fetch a handler change
 - Inputs use `visibleRule` to conditionally show provider- and command-specific fields
 - `dataSourceBindings` wire up picklist inputs to Azure REST API endpoints
 - Output variables: `jsonOutputVariablesPath`, `changesPresent`, `destroyChangesPresent`, `showFilePath`, `customFilePath`, `policyResult`, `policyViolationCount`
@@ -525,7 +525,7 @@ Syncing is deliberately **not** wired into the build. If it ran automatically be
 The `Check Shared Module Parity` job also runs seven **shared composite actions** from `4cloudguru/shared-workflows`, each pinned by full commit SHA:
 
 - `check-shared-module-pins` — the #1108 class signature: every task must declare the same range of, and resolve the same version of, `@4cloudguru/pipeline-task-core` and `@4cloudguru/pipeline-task-ado`, with no nested second copy, so a fix shipped in either package reaches every task at once rather than the ones Dependabot happened to bump.
-- `check-enforced-disciplines` — the signature for the "documented-but-unenforced discipline" class: every task's declared execution entry point must be loaded by a test and measured by its coverage config, every declared execution handler (`Node24`, `Node20_1`) must be exercised by a CI job for that task, the Minor-bump rule must be enforced in all three layers, and the Marketplace publish must retry transient failures and keep the token off argv. It also `cmp`s this repository's surviving `scripts/lib/task-dirs.js` against its own copy at the pin, because that file has four non-gate importers here and nothing else compares it.
+- `check-enforced-disciplines` — the signature for the "documented-but-unenforced discipline" class: every task's declared execution entry point must be loaded by a test and measured by its coverage config, every declared execution handler (`Node24`) must be exercised by a CI job for that task, the Minor-bump rule must be enforced in all three layers, and the Marketplace publish must retry transient failures and keep the token off argv. It also `cmp`s this repository's surviving `scripts/lib/task-dirs.js` against its own copy at the pin, because that file has four non-gate importers here and nothing else compares it.
 - `check-proxy-parity` — the outbound-proxy-parity class (sibling `azure-pipelines-packer` #196): every outbound HTTP request must be issued through a transport that consults the agent's configured proxy.
 - `check-artifact-trust` — the artifact-trust class (#65 / #78 / #136 / #198 / #204): an installed artifact must not be trusted without the verification the task advertises.
 - `auth-parity-matrix` — the provider-auth fail-open class (#97): every (handler × auth-branch × required-field) cell must read its credential field through a fail-closed guard.
@@ -572,38 +572,12 @@ Verified tooling snapshot (periodically re-verified rather than tracked to an ex
 | GitHub CLI (`gh`)  | Installed              | v2.87.3                                                                                                  |
 | Terraform          | Installed              | v1.14.6 at `/c/dev/terraform`                                                                            |
 
-CI and local development both target Node 24 LTS (Active LTS, EOL April 2028). Node 20 is EOL as of April 2026.
+CI and local development both target Node 24 LTS (Active LTS, EOL April 2028).
 
-**Node 20 is load-only for most tasks, but a real behavioral gate for verifying ones (#654,
-#720):** every task ships a `Node20_1` fallback handler (see above), and each task's CI leg has a
-"Set up Node 20 for Node20_1 handler smoke test" step that runs the already-compiled
-`src/index.js` under Node 20 with no ADO inputs supplied, through `scripts/smoke-compiled-task.js` —
-this proves the compiled module graph parses and loads under Node 20 (a real, useful check: a
-Node-20-incompatible dependency or syntax construct would fail it), but the task's own try/catch
-converts the resulting "input required" error into a caught failure before any real command,
-credential, or verification logic executes. The exit code alone cannot carry that proof:
-`azure-pipelines-task-lib`'s process-wide `uncaughtException` listener records a load failure as
-`Unhandled: <message>` and lets the process exit 0, which is how undici 8 passed a bare
-`node src/index.js` in both of `azure-pipelines-packer`'s tasks while neither could load on Node 20.
-The script also fails when a recorded result came from an uncaught path, and
-`scripts/test-smoke-compiled-task.js` proves it does.
-For most tasks the full mocha/L0 assertion suite only ever runs under Node 24 — Node 24 is the
-sole behavioral gate for them, and Node 20 is deliberately load-only. This is an intentional scope
-decision (not an oversight): running the full test suite twice per task would roughly double CI
-time for every task, and Node 20 is already EOL, so the fallback handler exists purely for agents
-that haven't yet upgraded their runner, not as a second fully-verified execution path.
-
-**The exception is a task whose security value IS artifact verification** — TerraformInstallerV1
-(GPG signature + cosign), PolicyAgentInstallerV1 (GPG signature for Sentinel, sha256 for OPA), and
-TerraformDocsInstallerV1 (sha256) — where the load-only smoke check would never actually exercise
-the GPG/cosign/sha256 verification logic, HTTP client, or egress-allowlist code, since no ADO
-inputs means the try/catch short-circuits before any of that runs. Those three jobs additionally
-run the real, input-populated `npm test` suite under Node 20 (mirroring TerraformTaskV5's
-identical `#720` step), closing the behavioral-parity gap for the tasks whose whole job is
-supply-chain trust. The `check-enforced-disciplines` gate's `verification-real-tests-under-node20`
-check enforces this split: a verifying task (matched by shipping `gpg-verifier.ts`,
-`cosign-verifier.ts`, `tool-integrity.ts`, or a `verifySha256` function) must have a real `npm test`
-step after its Node 20 setup; a non-verifying task stays load-only.
+After the unit tests, each task's CI leg runs the compiled `src/index.js` through `scripts/smoke-compiled-task.js`:
+the suites mock most dependencies, so only this step notices one that does not load. The exit code alone
+cannot show it, because `azure-pipelines-task-lib` records an uncaught load error and lets the process
+exit 0. `scripts/test-smoke-compiled-task.js` proves the check.
 
 ## Supported Providers
 

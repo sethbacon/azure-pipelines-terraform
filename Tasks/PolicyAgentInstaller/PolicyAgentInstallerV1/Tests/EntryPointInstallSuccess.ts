@@ -5,7 +5,7 @@ import path = require('path');
 // #189 (sibling azure-pipelines-packer #189): every other scenario in this suite
 // runs Tests/RunInstaller.js — a re-implementation of the task entry point that
 // calls downloadPolicyAgent() and stops there. The REAL entry point (src/index.ts, the
-// file task.json's Node24/Node20_1 handlers point the ADO agent at) was loaded by
+// file task.json's Node24 handler points the ADO agent at) was loaded by
 // no test and excluded from the coverage metric, so its PATH-prepend decision and
 // its post-install `opa version` verification shipped unverified.
 //

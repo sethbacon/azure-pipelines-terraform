@@ -4,7 +4,7 @@ import path = require('path');
 
 // #189 (sibling azure-pipelines-packer #189): this task's suite was entirely
 // module-level — it imported converter/render/frontmatter directly and never
-// loaded src/index.ts, the file task.json's Node24/Node20_1 handlers point the
+// loaded src/index.ts, the file task.json's Node24 handler points the
 // ADO agent at. index.js was also excluded from the coverage metric, so the
 // entry point's own input plumbing (mode dispatch, the title default, the
 // htmlFilePath output variable) shipped unverified.
