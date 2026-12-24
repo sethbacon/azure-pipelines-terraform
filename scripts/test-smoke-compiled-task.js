@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Self-test for smoke-compiled-task.js: proves the Node20_1 smoke gate fails a
+// Self-test for smoke-compiled-task.js: proves the smoke gate fails a
 // task whose run ended OUTSIDE its own error handling, even when the process
 // exits 0, and still passes the caught "Input required" failure every task
 // produces when it runs with no inputs.

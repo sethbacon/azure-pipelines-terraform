@@ -313,9 +313,7 @@ jobs:
       # the bytes the suite spawns are the bytes this pin names -- by
       # construction, not by convention. Remove either step and the suite THROWS
       # on both operating systems naming the line to put back; it can never
-      # silently skip. One export covers BOTH test legs of this job: the Node 24
-      # `npm run test:coverage` below and the Node 20 `npm test` re-run (#720) at
-      # the end of it.
+      # silently skip.
       #
       # `root:` is passed explicitly because this job sets
       # `defaults.run.working-directory` and a composite action's own steps do
@@ -346,61 +344,14 @@ jobs:
           name: coverage-terraform-task-v5-${{ matrix.os }}
           path: Tasks/TerraformTask/TerraformTaskV5/coverage/
           retention-days: 7
-      # Every task.json in this repo declares a Node20_1 execution handler
-      # alongside Node24 (see CLAUDE.md's task.json Schema Key Points) so older
-      # on-prem/air-gapped agents without the Node 24 runner can still invoke
-      # these tasks in production -- but until now nothing in CI ever ran
-      # under Node 20, so a Node-20-incompatible change would ship invisible
-      # (issue #654 named only this task and Provider Mirror V1; auditing the
-      # rest of task.json/task.json shows all 11 declare the same handler, so
-      # this step is repeated identically in every build-and-test-* job
-      # below). Every step above runs under Node 24 (ts-node/mocha need it);
-      # this re-points the runner's `node` at 20 and exercises the
-      # ALREADY-COMPILED src/index.js the Node20_1 handler targets. With no
-      # ADO input environment variables present, index.ts's own try/catch
-      # always converts the resulting "input required" error into a caught
-      # tasks.setResult(Failed, ...) and the process exits 0 (verified
-      # locally, every task follows the same run()/try-catch/void run()
-      # idiom).
-      #
-      # The exit code ALONE is not a reliable signal, though, and this step
-      # used to treat it as one. azure-pipelines-task-lib registers a
-      # process-wide uncaughtException listener when index.ts imports it,
-      # records the error as `Unhandled: <message>` and lets the process exit
-      # 0 -- so a dependency that cannot load on Node 20 passes a bare
-      # `node src/index.js`. undici 8 did exactly that in both of
-      # azure-pipelines-packer's tasks. scripts/smoke-compiled-task.js runs
-      # the same entry point and also fails when any recorded result came from
-      # an uncaught path rather than the task's own catch;
-      # scripts/test-smoke-compiled-task.js proves it does. Every Node 20
-      # smoke step below calls it.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      # The suite above mocks most dependencies, so it cannot see one that does not load.
+      # This runs the compiled entry point the agent runs, with no inputs, and fails unless
+      # the task's own error handling ended the run. The exit code alone cannot show that:
+      # azure-pipelines-task-lib records an uncaught load error and lets the process exit 0,
+      # which is how undici 8 once shipped in both tasks of azure-pipelines-packer without
+      # loading. scripts/test-smoke-compiled-task.js proves the check.
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
-      # The smoke check above only proves the compiled module graph loads
-      # under Node 20 -- with no ADO inputs, the task's own try/catch always
-      # short-circuits into a caught failure before any real command,
-      # credential, or verification logic executes (issue #720). This task is
-      # the single most security-critical one in the repo (multi-cloud WIF/
-      # OIDC token exchange, GPG/cosign verification, TLS transports), so run
-      # the REAL, input-populated mocha assertion suite under Node 20 too, not
-      # just a load-only check -- closing the behavioral-parity gap for the
-      # highest-value component. mocha, nyc and typescript's own package.json
-      # `engines` fields all explicitly support Node 20 (this task's own
-      # `engines: >=24` only describes the officially-supported contributor
-      # baseline; it doesn't block `npm run` against already-installed
-      # node_modules), so this is expected to behave identically to the Node
-      # 24 run above -- if it doesn't, that is exactly the Node-20-specific
-      # divergence this issue exists to catch. The other 10 tasks keep only
-      # the cheaper load-only smoke check above (issue #720's own agreed
-      # scope); this additional real-test step is deliberately scoped to
-      # TerraformTaskV5 only, to avoid materially increasing CI time
-      # across every task.
-      - name: Run real unit tests under Node 20 (#720)
-        run: npm test
 
   # Real-terraform behavioral smoke harness (#719). Kept as a SEPARATE job from
   # build-and-test-v5 above (not folded into test:coverage) so the normal mock
@@ -590,26 +541,8 @@ jobs:
           name: coverage-terraform-installer-v1-${{ matrix.os }}
           path: Tasks/TerraformInstaller/TerraformInstallerV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
-      # This task's entire security value is verifying a downloaded binary
-      # (GPG signature over SHA256SUMS via gpg-verifier.ts, plus cosign via
-      # cosign-verifier.ts) -- the load-only smoke check above only proves the
-      # compiled module graph parses under Node 20, since with no ADO inputs
-      # supplied the task's own try/catch short-circuits into a caught
-      # failure before any of that verification logic runs. Mirroring
-      # build-and-test-v5's identical step (#720): run the real,
-      # input-populated mocha suite under Node 20 too, closing the
-      # behavioral-parity gap for a task whose whole job is supply-chain
-      # trust (#654).
-      - name: Run real unit tests under Node 20 (#654)
-        run: npm test
 
   build-and-test-mirror-v1:
     name: Build and Test Provider Mirror V1 (${{ matrix.os }})
@@ -706,13 +639,7 @@ jobs:
           name: coverage-terraform-provider-mirror-v1-${{ matrix.os }}
           path: Tasks/TerraformProviderMirror/TerraformProviderMirrorV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
 
   build-and-test-publish-v1:
@@ -810,13 +737,7 @@ jobs:
           name: coverage-terraform-module-publish-v1-${{ matrix.os }}
           path: Tasks/TerraformModulePublish/TerraformModulePublishV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
 
   build-and-test-policy-installer-v1:
@@ -936,26 +857,8 @@ jobs:
           name: coverage-policy-agent-installer-v1-${{ matrix.os }}
           path: Tasks/PolicyAgentInstaller/PolicyAgentInstallerV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
-      # This task's entire security value is verifying a downloaded binary
-      # (GPG signature over SHA256SUMS via gpg-verifier.ts for Sentinel, or
-      # sha256 via tool-integrity.ts for OPA) -- the load-only smoke check
-      # above only proves the compiled module graph parses under Node 20,
-      # since with no ADO inputs supplied the task's own try/catch
-      # short-circuits into a caught failure before any of that verification
-      # logic runs. Mirroring build-and-test-v5's identical step (#720): run
-      # the real, input-populated mocha suite under Node 20 too, closing the
-      # behavioral-parity gap for a task whose whole job is supply-chain
-      # trust (#654).
-      - name: Run real unit tests under Node 20 (#654)
-        run: npm test
 
   build-and-test-policy-check-v1:
     name: Build and Test Policy Check V1 (${{ matrix.os }})
@@ -1052,13 +955,7 @@ jobs:
           name: coverage-terraform-policy-check-v1-${{ matrix.os }}
           path: Tasks/TerraformPolicyCheck/TerraformPolicyCheckV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
 
   build-and-test-driftreport-v1:
@@ -1156,13 +1053,7 @@ jobs:
           name: coverage-terraform-drift-report-v1-${{ matrix.os }}
           path: Tasks/TerraformDriftReport/TerraformDriftReportV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
 
   build-and-test-docs-installer-v1:
@@ -1282,27 +1173,8 @@ jobs:
           name: coverage-terraform-docs-installer-v1-${{ matrix.os }}
           path: Tasks/TerraformDocsInstaller/TerraformDocsInstallerV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
-      # This task's entire security value is verifying a downloaded binary
-      # (sha256 via tool-integrity.ts, verified against the same GitHub
-      # release origin -- there is no detached GPG/cosign signature for
-      # terraform-docs) -- the load-only smoke check above only proves the
-      # compiled module graph parses under Node 20, since with no ADO inputs
-      # supplied the task's own try/catch short-circuits into a caught
-      # failure before any of that verification logic runs. Mirroring
-      # build-and-test-v5's identical step (#720): run the real,
-      # input-populated mocha suite under Node 20 too, closing the
-      # behavioral-parity gap for a task whose whole job is supply-chain
-      # trust (#654).
-      - name: Run real unit tests under Node 20 (#654)
-        run: npm test
 
   build-and-test-docs-v1:
     name: Build and Test terraform-docs V1 (${{ matrix.os }})
@@ -1399,13 +1271,7 @@ jobs:
           name: coverage-terraform-docs-v1-${{ matrix.os }}
           path: Tasks/TerraformDocs/TerraformDocsV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
 
   build-and-test-markdown2html-v1:
@@ -1506,13 +1372,7 @@ jobs:
           name: coverage-markdown2html-v1-${{ matrix.os }}
           path: Tasks/Markdown2Html/Markdown2HtmlV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
 
   build-and-test-publishkbarticle-v1:
@@ -1613,13 +1473,7 @@ jobs:
           name: coverage-publish-kb-article-v1-${{ matrix.os }}
           path: Tasks/PublishKbArticle/PublishKbArticleV1/coverage/
           retention-days: 7
-      # See build-and-test-v5's identical step above for the full rationale
-      # (issue #654): this task.json also declares a Node20_1 handler.
-      - name: Set up Node 20 for Node20_1 handler smoke test
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "20"
-      - name: Verify compiled output runs under Node 20 (Node20_1 handler)
+      - name: Verify the compiled task loads
         run: node ../../../scripts/smoke-compiled-task.js
 
   build-and-test-tab:

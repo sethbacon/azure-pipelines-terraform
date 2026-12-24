@@ -777,7 +777,7 @@ All other commands (`plan`, `apply`, `destroy`, `show`, `output`, `import`, `ref
 
 ## Agent Compatibility
 
-Tasks run on Windows, macOS, and Linux build agents using Node 24. Every task also declares a `Node20_1` execution fallback, so older on-prem/air-gapped agents that lack the Node 24 handler still pick up the task instead of failing to find one — Node 24 remains the preferred, actively-targeted runtime.
+Tasks run on Windows, macOS, and Linux build agents using Node 24, which every agent from version 4.265.1 includes. The `Node20_1` handler was removed because Node 20 is past end of life and [leaves the agent on February 1, 2027](https://learn.microsoft.com/en-us/azure/devops/pipelines/agents/nodejs-runners?view=azure-devops).
 
 ---
 

@@ -842,7 +842,7 @@ describe('processFrontMatterDriven', () => {
  * Entry-point suite (#189, sibling azure-pipelines-packer #189).
  *
  * Everything above imports src/ modules directly; nothing loaded src/index.ts,
- * the file task.json's Node24/Node20_1 execution handlers actually point the ADO
+ * the file task.json's Node24 execution handler actually points the ADO
  * agent at, and .nycrc.json excluded it from the coverage metric on top of that.
  * These two scenarios run the real entry point under the mock runner — the
  * success path (filelist mode end to end, htmlFilePath output variable set) and

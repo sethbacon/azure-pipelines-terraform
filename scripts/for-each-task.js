@@ -68,9 +68,8 @@ const ACTIONS = {
   // --audit-level=moderate matches the root job; no --omit, because a task's
   // devDependencies build the code that ships (#20, #54).
   audit: (dir) => npm(['audit', '--audit-level=moderate', '--no-update-notifier', '--no-progress'], { cwd: path.join(root, dir) }),
-  // Executes the COMPILED entry point the agent runs, so a CI leg on another Node
-  // major proves the shipped artefact loads there. task.json declaring a Node20_1
-  // handler that only ever ran under Node 24 is the gap this closes.
+  // Executes the COMPILED entry point the agent runs, which proves that
+  // the shipped artefact loads; the suites mock most dependencies.
   smoke: (dir) => node([path.join(root, dir, 'src', 'index.js')], { cwd: path.join(root, dir) }),
 }
 
