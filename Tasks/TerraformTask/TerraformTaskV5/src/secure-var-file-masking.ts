@@ -52,7 +52,9 @@ function collectJsonStrings(node: unknown, out: string[]): void {
  *     heredoc body is returned (in HCL var files, variable NAMES are unquoted, so
  *     a quoted literal is always a value, an element of a list value, or a map
  *     value).
- * Returns an empty array when nothing can be extracted; never throws.
+ * Returns an empty array when nothing can be extracted; never throws. Quoted HCL
+ * literals that contain an escape are also added to `sourceSpellings` as written,
+ * because a diagnostic can quote the source line.
  *
  * The HCL scan is a single left-to-right pass that tracks whether it is inside a
  * quoted literal, rather than a comment-stripping regex pre-pass. A pre-pass has
@@ -61,7 +63,7 @@ function collectJsonStrings(node: unknown, out: string[]): void {
  * with the next quote later in the file, registering an unrelated fragment as a
  * secret. Both halves of that failure were silent.
  */
-export function extractVarFileScalarStrings(content: string): string[] {
+export function extractVarFileScalarStrings(content: string, sourceSpellings: string[] = []): string[] {
     const out: string[] = [];
     const trimmed = content.trim();
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
@@ -73,7 +75,7 @@ export function extractVarFileScalarStrings(content: string): string[] {
             // than failing: a `.hcl` file may legitimately start with a block.
         }
     }
-    return out.concat(scanHcl(content));
+    return out.concat(scanHcl(content, sourceSpellings));
 }
 
 /**
@@ -95,7 +97,7 @@ const HEREDOC_OPEN = /<<-?([\p{ID_Start}_][\p{ID_Continue}-]*)[ \t]*\r?\n/uy;
  *   - a quoted literal cannot span lines, so an unterminated quote is dropped at
  *     end of line instead of pairing with a later one.
  */
-function scanHcl(content: string): string[] {
+function scanHcl(content: string, sourceSpellings: string[]): string[] {
     const out: string[] = [];
     let i = 0;
     while (i < content.length) {
@@ -107,7 +109,10 @@ function scanHcl(content: string): string[] {
                 end += content[end] === '\\' && content[end + 1] !== '\n' ? 2 : 1;
             }
             if (content[end] === '"') {
-                out.push(unescapeHcl(content.slice(i + 1, end)));
+                const literal = content.slice(i + 1, end);
+                const value = unescapeHcl(literal);
+                out.push(value);
+                if (value !== literal) sourceSpellings.push(literal);
                 end++;
             }
             i = end;
@@ -171,6 +176,39 @@ function unescapeHcl(raw: string): string {
         });
 }
 
+const DISPLAY_ESCAPES: ReadonlyMap<string, string> = new Map([
+    ['\n', '\\n'], ['\r', '\\r'], ['\t', '\\t'], ['"', '\\"'], ['\\', '\\\\'],
+    ['\x07', '\\a'], ['\b', '\\b'], ['\f', '\\f'], ['\v', '\\v'],
+]);
+
+/**
+ * The value as the tool prints it between quotes. `packer inspect` shows
+ * `Sup3r\nova` as `"Sup3r\\nova"`, which the masker does not recognise as the
+ * decoded value (checked against Packer 1.16.0).
+ */
+function escapeForDisplay(value: string): string {
+    return value.replace(/["\\\x00-\x1f\x7f]/g, ch =>
+        DISPLAY_ESCAPES.get(ch) ?? `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`);
+}
+
+/** Every single-line form in which a declared value can appear in the log. */
+function maskableSpellings(values: string[], sourceSpellings: string[]): Set<string> {
+    const spellings = new Set<string>();
+    const add = (text: string) => {
+        const trimmed = text.trim();
+        if (trimmed.length >= MIN_MASKABLE_VALUE_LENGTH) spellings.add(trimmed);
+    };
+    for (const value of values) {
+        // A lone carriage return is a line break here too: setSecret refuses it.
+        value.split(/\r\n|\n|\r/).forEach(add);
+        const displayed = escapeForDisplay(value);
+        add(displayed);
+        add(displayed.replace(/([$%])\{/g, '$1$1{'));
+    }
+    sourceSpellings.forEach(add);
+    return spellings;
+}
+
 /**
  * Registers every scalar string value declared in the downloaded secure var file
  * with the agent's secret masker.
@@ -179,6 +217,7 @@ function unescapeHcl(raw: string): string {
  * a CR/LF-bearing argument (which would leave the value unregistered entirely),
  * and ADO's masker matches within a single log line anyway, so a heredoc/
  * multi-line value has to be registered a line at a time to actually be masked.
+ * Each value is also registered in the escaped form the tool prints.
  *
  * Best-effort: an unreadable or unparseable file warns and returns, preserving
  * the previous behaviour of simply passing the file through to the tool.
@@ -191,7 +230,8 @@ export function maskSecureVarFileValues(filePath: string): void {
         tasks.warning(`Could not read the secure variable file to mask its values; values it contains will NOT be masked in the build log: ${error instanceof Error ? error.message : error}`);
         return;
     }
-    const values = extractVarFileScalarStrings(content);
+    const sourceSpellings: string[] = [];
+    const values = extractVarFileScalarStrings(content, sourceSpellings);
     if (values.length === 0) {
         // A secure var file that declares no maskable value is the observable
         // signature of an extractor failure as well as of an genuinely
@@ -201,13 +241,15 @@ export function maskSecureVarFileValues(filePath: string): void {
         tasks.warning('No values could be extracted from the secure variable file, so NOTHING from it has been registered with the build log secret masker. If this file does contain sensitive values, they will appear unmasked in the log if the tool echoes them. Check the file parses as the format its extension implies.');
         return;
     }
-    for (const value of values) {
-        for (const line of value.split(/\r?\n/)) {
-            const trimmed = line.trim();
-            if (trimmed.length >= MIN_MASKABLE_VALUE_LENGTH) {
-                EnvironmentVariableHelper.registerSecret(trimmed);
-            }
+    let failed = 0;
+    for (const spelling of maskableSpellings(values, sourceSpellings)) {
+        try {
+            EnvironmentVariableHelper.registerSecret(spelling);
+        } catch {
+            // One value must not stop the others, or the task.
+            failed++;
         }
     }
+    if (failed > 0) tasks.warning(`${failed} value(s) from the secure variable file could not be registered with the build log secret masker and may appear unmasked.`);
     tasks.debug(`Registered ${values.length} secure variable file value(s) with the secret masker.`);
 }
