@@ -123,6 +123,7 @@ import './SecretUnmaskedSurfaceClassL0';
 // Logging commands in terraform's own output are neutralized on every invocation,
 // with allowTerraformLoggingCommands as the opt-out.
 import './LoggingCommandFilterL0';
+import './SecureVarFileGrammarL0';
 
 describe('Terraform Test Suite', function () {
 

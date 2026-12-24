@@ -27,9 +27,6 @@ import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
  */
 export const MIN_MASKABLE_VALUE_LENGTH = 4;
 
-/** Opens a heredoc: `<<EOT` or the indented form `<<-EOT`, capturing the terminator. */
-const HEREDOC_OPEN = /<<(-?)([A-Za-z_][A-Za-z0-9_]*)\s*$/;
-
 function collectJsonStrings(node: unknown, out: string[]): void {
     if (typeof node === 'string') {
         out.push(node);
@@ -76,91 +73,102 @@ export function extractVarFileScalarStrings(content: string): string[] {
             // than failing: a `.hcl` file may legitimately start with a block.
         }
     }
-    const lines = content.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].replace(/\r$/, '');
-        const { values, heredoc } = scanHclLine(line);
-        out.push(...values);
-        if (!heredoc) continue;
-        // A heredoc body is the idiomatic way to put a PEM key or any multi-line
-        // credential in a var file, and it contains no quoted literal at all —
-        // so the quoted-literal scan alone never saw one. Consume through the
-        // terminator and emit the body; the caller registers it line-wise.
-        const body: string[] = [];
-        let closed = false;
-        for (i++; i < lines.length; i++) {
-            const bodyLine = lines[i].replace(/\r$/, '');
-            // `<<-` allows the terminator to be indented; plain `<<` does not.
-            if (heredoc.indented ? bodyLine.trim() === heredoc.terminator : bodyLine === heredoc.terminator) {
-                closed = true;
-                break;
+    return out.concat(scanHcl(content));
+}
+
+/**
+ * Opens a heredoc: `<<EOT` or `<<-EOT` as the last thing on its line. An HCL
+ * identifier may contain dashes. Sticky, so it only matches at the scan position.
+ */
+const HEREDOC_OPEN = /<<-?([\p{ID_Start}_][\p{ID_Continue}-]*)[ \t]*\r?\n/uy;
+
+/**
+ * Scans HCL text once, left to right, returning every quoted string literal and
+ * every heredoc body in file order. The rules below are the ones the HCL parser
+ * applies; each was checked against `packer inspect -var-file=...`, because any
+ * disagreement here leaves a value unmasked without an error:
+ *
+ *   - `#` and `//` comments run to end of line, and `/* ... *\/` may span lines,
+ *     but none of them starts inside a quoted literal;
+ *   - a heredoc closes at the first line that equals its terminator once trimmed.
+ *     That is true of plain `<<EOT` too, not only the indented `<<-EOT` form;
+ *   - a quoted literal cannot span lines, so an unterminated quote is dropped at
+ *     end of line instead of pairing with a later one.
+ */
+function scanHcl(content: string): string[] {
+    const out: string[] = [];
+    let i = 0;
+    while (i < content.length) {
+        const ch = content[i];
+        const next = content[i + 1];
+        if (ch === '"') {
+            let end = i + 1;
+            while (end < content.length && content[end] !== '"' && content[end] !== '\n') {
+                end += content[end] === '\\' && content[end + 1] !== '\n' ? 2 : 1;
             }
-            body.push(bodyLine);
+            if (content[end] === '"') {
+                out.push(unescapeHcl(content.slice(i + 1, end)));
+                end++;
+            }
+            i = end;
+        } else if (ch === '#' || (ch === '/' && next === '/')) {
+            const end = content.indexOf('\n', i);
+            i = end === -1 ? content.length : end + 1;
+        } else if (ch === '/' && next === '*') {
+            const end = content.indexOf('*/', i + 2);
+            if (end === -1) {
+                tasks.warning('A block comment in the secure variable file is not terminated, so any values after it have NOT been registered with the build log secret masker.');
+                return out;
+            }
+            i = end + 2;
+        } else if (ch === '<' && next === '<') {
+            HEREDOC_OPEN.lastIndex = i;
+            const opened = HEREDOC_OPEN.exec(content);
+            if (!opened) {
+                i += 2;
+                continue;
+            }
+            // A heredoc body is the idiomatic way to put a PEM key or any other
+            // multi-line credential in a var file. The caller registers it line-wise.
+            i = HEREDOC_OPEN.lastIndex;
+            const body: string[] = [];
+            let closed = false;
+            while (i < content.length && !closed) {
+                const newline = content.indexOf('\n', i);
+                const end = newline === -1 ? content.length : newline;
+                const bodyLine = content.slice(i, end).replace(/\r$/, '');
+                i = end + 1;
+                closed = bodyLine.trim() === opened[1];
+                if (!closed) body.push(bodyLine);
+            }
+            // An unterminated heredoc runs to EOF. Register what was read anyway: the
+            // file is malformed, but the bytes are still a credential the tool may echo.
+            if (!closed) tasks.warning('A heredoc in the secure variable file is not terminated. Everything after it was masked as whole lines, so individual values declared there may appear unmasked in the build log.');
+            if (body.length > 0) out.push(unescapeHclTemplate(body.join('\n')));
+        } else {
+            i++;
         }
-        // An unterminated heredoc runs to EOF. Register what was read anyway:
-        // the file is malformed, but the bytes are still a credential the tool
-        // may echo, and refusing to mask them is the worse failure.
-        if (!closed) tasks.debug('A heredoc in the secure variable file was not terminated; masking its body up to end-of-file.');
-        if (body.length > 0) out.push(body.join('\n'));
     }
     return out;
 }
 
-/**
- * Scans one HCL line left to right, returning the quoted string literals it
- * declares and, if the line opens a heredoc, that heredoc's terminator.
- *
- * `#` and `//` start a comment ONLY outside a quoted literal, which is the whole
- * point of scanning rather than pre-stripping.
- */
-function scanHclLine(line: string): { values: string[]; heredoc?: { terminator: string; indented: boolean } } {
-    const values: string[] = [];
-    let inString = false;
-    let current = '';
-    for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (inString) {
-            if (ch === '\\' && i + 1 < line.length) {
-                current += ch + line[i + 1];
-                i++;
-                continue;
-            }
-            if (ch === '"') {
-                values.push(unescapeHcl(current));
-                current = '';
-                inString = false;
-                continue;
-            }
-            current += ch;
-            continue;
-        }
-        if (ch === '"') {
-            inString = true;
-            continue;
-        }
-        if (ch === '#' || (ch === '/' && line[i + 1] === '/')) {
-            // Everything from here is a comment; a heredoc cannot open inside it.
-            return { values };
-        }
-    }
-    // An unterminated quote is a malformed line, not a licence to keep scanning
-    // into the next one — dropping `current` here is what stops a stray quote
-    // from pairing across lines and registering an unrelated fragment.
-    const opened = HEREDOC_OPEN.exec(line);
-    if (opened) {
-        return { values, heredoc: { terminator: opened[2], indented: opened[1] === '-' } };
-    }
-    return { values };
+const HCL_ESCAPES: ReadonlyMap<string, string> = new Map([['n', '\n'], ['r', '\r'], ['t', '\t'], ['"', '"'], ['\\', '\\']]);
+
+/** `$${` and `%%{` are how HCL spells a literal `${` and `%{`, in strings and heredocs alike. */
+function unescapeHclTemplate(raw: string): string {
+    return raw.replace(/([$%])\1\{/g, '$1{');
 }
 
 function unescapeHcl(raw: string): string {
-    // Unescape the HCL/JSON escapes that matter for byte-exact masking.
-    return raw
-        .replace(/\\n/g, '\n')
-        .replace(/\\r/g, '\r')
-        .replace(/\\t/g, '\t')
-        .replace(/\\"/g, '"')
-        .replace(/\\\\/g, '\\');
+    // One pass, so that an escaped backslash is consumed as a unit: replacing the
+    // escapes one kind at a time turned `C:\\new` into `C:\` plus a line break.
+    return unescapeHclTemplate(raw).replace(
+        /\\(?:([nrt"\\])|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8}))/g,
+        (match, simple?: string, short?: string, long?: string) => {
+            if (simple) return HCL_ESCAPES.get(simple)!;
+            const codePoint = parseInt((short ?? long)!, 16);
+            return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : match;
+        });
 }
 
 /**
