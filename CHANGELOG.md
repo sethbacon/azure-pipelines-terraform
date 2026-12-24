@@ -4,6 +4,20 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.23.0](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.5...v1.23.0) (2026-12-24)
+
+
+### Features
+
+* run every task on Node 24 only ([#1363](https://github.com/sethbacon/azure-pipelines-terraform/issues/1363)) ([49c7958](https://github.com/sethbacon/azure-pipelines-terraform/commit/49c79582aeebc57f5b84269b24344bf9b0d70de4))
+
+
+### Bug Fixes
+
+* **security:** mask secure var-file values in the form the CLI prints ([#1362](https://github.com/sethbacon/azure-pipelines-terraform/issues/1362)) ([db39d13](https://github.com/sethbacon/azure-pipelines-terraform/commit/db39d13479886823fa7cecc9bedc19722aa72c21))
+* **security:** mask secure variable file values that the scanner misread ([#1360](https://github.com/sethbacon/azure-pipelines-terraform/issues/1360)) ([737bf2c](https://github.com/sethbacon/azure-pipelines-terraform/commit/737bf2c26ca0fcf5c328682c0fb6246b7425e297))
+* **security:** refuse dangling symlinks in the containment check ([#1359](https://github.com/sethbacon/azure-pipelines-terraform/issues/1359)) ([3d23278](https://github.com/sethbacon/azure-pipelines-terraform/commit/3d232780e8b2d75599e4282e757a2fc9aabe95d4))
+
 ## [1.22.5](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.4...v1.22.5) (2026-12-23)
 
 
