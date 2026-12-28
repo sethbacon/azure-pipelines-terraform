@@ -469,11 +469,11 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
     const NEUTRALIZE_ROWS: Array<{ site: string; handler: string; base: string; entry?: Entry; competing: string[]; owned?: string[] }> = [
         {
             site: 'aws.WorkloadIdentityFederation.competing-credential-env', handler: 'aws', base: 'aws.WorkloadIdentityFederation',
-            competing: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_PROFILE', 'AWS_SHARED_CREDENTIALS_FILE'],
+            competing: ['AWS_ACCESS_KEY_ID', 'AWS_ACCESS_KEY', 'AWS_SECRET_ACCESS_KEY', 'AWS_SECRET_KEY', 'AWS_SESSION_TOKEN', 'AWS_PROFILE', 'AWS_SHARED_CREDENTIALS_FILE'],
         },
         {
             site: 'aws.backendWIF.competing-credential-env', handler: 'aws', base: 'aws.backendWIF', entry: 'backend',
-            competing: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'],
+            competing: ['AWS_ACCESS_KEY_ID', 'AWS_ACCESS_KEY', 'AWS_SECRET_ACCESS_KEY', 'AWS_SECRET_KEY', 'AWS_SESSION_TOKEN'],
         },
         {
             site: 'aws.static.competing-credential-env', handler: 'aws', base: 'aws.static',
