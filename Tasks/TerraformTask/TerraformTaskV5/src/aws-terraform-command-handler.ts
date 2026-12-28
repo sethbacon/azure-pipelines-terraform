@@ -21,10 +21,17 @@ import {
  * `resolveCredentialChain`). Any of these left set by a self-hosted agent or a
  * pipeline variable wins outright over a freshly minted federated assertion, so
  * the WIF path clears them before injecting (#187).
+ *
+ * AWS_ACCESS_KEY and AWS_SECRET_KEY are older names for the same two keys. The SDK
+ * still reads them when the current name is unset (`credAccessEnvKeys` and
+ * `credSecretEnvKeys` in config/env_config.go), so clearing only the current names
+ * would hand the run to them.
  */
 const AWS_STATIC_CREDENTIAL_ENV = [
     'AWS_ACCESS_KEY_ID',
+    'AWS_ACCESS_KEY',
     'AWS_SECRET_ACCESS_KEY',
+    'AWS_SECRET_KEY',
     'AWS_SESSION_TOKEN',
     'AWS_PROFILE',
     'AWS_SHARED_CREDENTIALS_FILE',
