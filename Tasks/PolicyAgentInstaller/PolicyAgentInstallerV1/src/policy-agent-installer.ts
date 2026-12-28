@@ -8,9 +8,10 @@ import { randomUUID as uuidV4 } from 'crypto';
 import { fetchJson, fetchText, fetchTextAllow404, downloadToFile, DOWNLOAD_TIMEOUT_MS } from './http-client';
 import { getBoolInputDefaultTrue, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import { verifyGpgSignature } from './gpg-verifier';
-import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, isVerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
+import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
 import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
+import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
 export { getPlatformString, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
@@ -420,7 +421,7 @@ async function downloadFromRegistry(agent: string, version: string, registryUrl:
             data.download_url,
             urlTokenSecrets,
         );
-        throw new Error(tasks.loc("PolicyAgentDownloadFailed", safeUrl, safeMsg));
+        throw reworded(exception, tasks.loc("PolicyAgentDownloadFailed", safeUrl, safeMsg));
     }
 
     if (data.sha256) {
@@ -554,7 +555,7 @@ async function downloadTo(url: string, fileName: string): Promise<string> {
     } catch (exception) {
         // A mirror download URL can embed operator basic-auth userinfo; strip it from
         // the interpolated message (no-op for the official releases/GitHub URLs) (#586).
-        throw new Error(tasks.loc("PolicyAgentDownloadFailed", redactUrlUserInfo(url), exception));
+        throw reworded(exception, tasks.loc("PolicyAgentDownloadFailed", redactUrlUserInfo(url), exception));
     }
 }
 
@@ -596,7 +597,7 @@ async function downloadFromMirrorUrl(url: string, fileName: string): Promise<str
     } catch (exception) {
         // A mirror download URL can embed operator basic-auth userinfo; strip it from
         // the interpolated message (#586).
-        throw new Error(tasks.loc("PolicyAgentDownloadFailed", redactUrlUserInfo(url), exception));
+        throw reworded(exception, tasks.loc("PolicyAgentDownloadFailed", redactUrlUserInfo(url), exception));
     }
     return destPath;
 }
@@ -662,15 +663,17 @@ export function parseFirstSha256(content: string, fileName: string): string {
  * a fresh install would use and require the cached executable to byte-match the
  * freshly verified one:
  *
- * - Source UNREACHABLE (network/DNS/TLS failure, timeout, 5xx, offline or
- *   air-gapped agent, version no longer published): degrade gracefully — warn and
- *   fall back to the pre-existing trust-the-cache behavior. Offline cache reuse
- *   keeps working; requireChecksum=false skips the attempt (and warning) entirely.
- * - Source REACHABLE but the material FAILS verification (bad GPG signature,
- *   checksum mismatch) OR the reachable source WITHHOLDS material a require-flag
- *   makes mandatory (empty registry sha256, a 404'd-but-required .sha256/SHA256SUMS
- *   or .sig) — both surface as a typed VerificationFailure: fail closed. Never fall
- *   back to the cached copy.
+ * - Source UNREACHABLE (isSourceUnreachable: network/DNS/TLS failure, timeout, 5xx,
+ *   429, offline or air-gapped agent): degrade gracefully — warn and fall back to the
+ *   pre-existing trust-the-cache behavior. Offline cache reuse keeps working;
+ *   requireChecksum=false skips the attempt (and warning) entirely.
+ * - ANYTHING ELSE fails closed, never falling back to the cached copy. Material that
+ *   fails verification (bad GPG signature, checksum mismatch), or that a require-flag
+ *   makes mandatory but the source withholds (empty registry sha256, a
+ *   404'd-but-required .sha256/SHA256SUMS or .sig), surfaces as a typed
+ *   VerificationFailure.
+ *   Also an answer that cannot be used (a login page, a malformed checksum, a version
+ *   that is no longer published), a refused host, or a local failure such as a full disk.
  * - Cached executable differs from the freshly verified release: fail closed.
  * - Match: write the integrity marker so future cache hits verify locally
  *   (offline, one-time healing of pre-existing cache entries).
@@ -695,7 +698,7 @@ async function reverifyUnmarkedCacheEntry(agent: string, downloadSource: string,
         // throw — they never return an unverified artifact.
         artifact = await downloadArtifact(agent, downloadSource, version);
     } catch (err) {
-        if (isVerificationFailure(err)) {
+        if (!isSourceUnreachable(err)) {
             throw err;
         }
         // #778: on a shared persistent agent an operator can opt into failing

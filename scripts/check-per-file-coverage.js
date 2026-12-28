@@ -193,6 +193,12 @@ const SECURITY_TIER = new Set([
     'Tasks/TerraformInstaller/TerraformInstallerV1/src/verification-failure.js',
     'Tasks/PolicyAgentInstaller/PolicyAgentInstallerV1/src/verification-failure.js',
     'Tasks/TerraformDocsInstaller/TerraformDocsInstallerV1/src/verification-failure.js',
+    // fetch-errors.js took over that decision: it says which download errors mean that
+    // the source was unreachable, the only case in which an unverified cached binary
+    // stays in use.
+    'Tasks/TerraformInstaller/TerraformInstallerV1/src/fetch-errors.js',
+    'Tasks/PolicyAgentInstaller/PolicyAgentInstallerV1/src/fetch-errors.js',
+    'Tasks/TerraformDocsInstaller/TerraformDocsInstallerV1/src/fetch-errors.js',
 
     // #880's first signature enumerated only PARITY-GATED modules, so it was blind
     // to every security control that happens not to be duplicated. Re-run over ALL

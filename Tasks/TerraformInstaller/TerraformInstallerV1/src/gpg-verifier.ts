@@ -49,7 +49,8 @@ import { VerificationFailure } from '@4cloudguru/pipeline-task-core';
  *   required signature is a deterministic policy failure, so the cache-hit
  *   re-verification path re-throws it (fail closed) instead of degrading to the
  *   cached tool the way it does for a genuine transport outage.
- * - If the signature is invalid, throws a VerificationFailure (hard fail).
+ * - If the signature is invalid, or the file is not a signature, throws a
+ *   VerificationFailure (hard fail).
  *
  * `required` is a MANDATORY parameter, deliberately with no default (#1030):
  * every current call site already passes an explicit value, so this changes
@@ -73,6 +74,9 @@ export async function verifyGpgSignature(sha256SumsContent: string, signatureUrl
         message: new TextEncoder().encode(sha256SumsContent),
         signature: signatureBytes,
         armoredPublicKeys: [armoredPublicKey],
+    }).catch((error: unknown) => {
+        // A file that is not a signature at all, such as a login page.
+        throw new VerificationFailure(`GPG signature verification failed for SHA256SUMS: ${signatureUrl} could not be read as a signature: ${error instanceof Error ? error.message : String(error)}`);
     });
 
     // From here on the signature material was OBTAINED but does not verify —

@@ -33,7 +33,7 @@ tr.registerMock('./cosign-verifier', {
     verifyCosignSignature: async () => { }
 });
 
-const CACHED_EXE_HASH = 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd001122';
+const CACHED_EXE_HASH = 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd00112233';
 
 // A stored integrity marker exists and matches the (mocked) hash of the cached
 // executable's current on-disk content: the cache-hit re-verification must pass
