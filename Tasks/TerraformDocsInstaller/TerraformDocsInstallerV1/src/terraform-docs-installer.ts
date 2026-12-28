@@ -449,6 +449,7 @@ export function parseSha256(sha256SumsContent: string, fileName: string): string
  *   429, offline or air-gapped agent): degrade gracefully — warn and fall back to the
  *   pre-existing trust-the-cache behavior. Offline cache reuse keeps working;
  *   requireChecksum=false skips the attempt (and warning) entirely.
+ *   requireOnlineReverification or forceOnlineReverification fails the task instead.
  * - ANYTHING ELSE fails closed, never falling back to the cached copy. Material that
  *   fails verification (checksum mismatch), or that requireChecksum makes mandatory but
  *   the source withholds (empty registry sha256, a 404'd-but-required sha256sum),
@@ -487,7 +488,10 @@ async function reverifyUnmarkedCacheEntry(downloadSource: string, version: strin
         // required re-verification cannot reach the source. Default (false)
         // preserves the availability-first degrade-with-warning behavior that
         // keeps offline/air-gapped cache reuse working.
-        if (tasks.getBoolInput("requireOnlineReverification", false)) {
+        // forceOnlineReverification says that the marker is not enough, so falling back
+        // to the cached copy would undo it. The input is read here, not `reason`: that
+        // is 'unmarked' for an entry without a marker, also when the input is on.
+        if (tasks.getBoolInput("requireOnlineReverification", false) || tasks.getBoolInput("forceOnlineReverification", false)) {
             throw new Error(tasks.loc("CachedToolReverificationSourceUnreachable", toolLabel, err instanceof Error ? err.message : String(err)));
         }
         tasks.warning(tasks.loc("CachedToolReverificationUnavailable", toolLabel, err instanceof Error ? err.message : String(err)));

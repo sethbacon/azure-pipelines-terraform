@@ -76,8 +76,12 @@ const ROWS: Row[] = [
         answers: { [ASSET]: { status: 404 } }, fails: 'PolicyAgentDownloadFailed',
     },
     {
-        what: 'forceOnlineReverification: is used when the source is unreachable', ...OPA, ...withInputs(OPA, { forceOnlineReverification: 'true' }), marker: true,
-        answers: { [ASSET]: { refused: true } }, warns: 'ECONNREFUSED',
+        what: 'forceOnlineReverification: fails when the source is unreachable', ...OPA, ...withInputs(OPA, { forceOnlineReverification: 'true' }), marker: true,
+        answers: { [ASSET]: { refused: true } }, fails: 'CachedToolReverificationSourceUnreachable',
+    },
+    {
+        what: 'forceOnlineReverification: fails when the source is unreachable and the entry has no marker', ...OPA, ...withInputs(OPA, { forceOnlineReverification: 'true' }),
+        answers: { [ASSET]: { refused: true } }, fails: 'CachedToolReverificationSourceUnreachable',
     },
     {
         what: 'forceOnlineReverification: fails when the version is no longer published', ...OPA, ...withInputs(OPA, { forceOnlineReverification: 'true' }), marker: true,

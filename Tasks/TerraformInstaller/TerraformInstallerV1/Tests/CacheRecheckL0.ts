@@ -85,8 +85,16 @@ const ROWS: Row[] = [
         answers: { [ZIP]: { status: 404 } }, fails: 'TerraformDownloadFailed',
     },
     {
-        what: 'forceOnlineReverification: is used when the source is unreachable', ...HASHICORP, ...withInputs(HASHICORP, { forceOnlineReverification: 'true' }), marker: true,
-        answers: { [ZIP]: { refused: true } }, warns: 'ECONNREFUSED',
+        what: 'forceOnlineReverification: fails when the source is unreachable', ...HASHICORP, ...withInputs(HASHICORP, { forceOnlineReverification: 'true' }), marker: true,
+        answers: { [ZIP]: { refused: true } }, fails: 'CachedToolReverificationSourceUnreachable',
+    },
+    {
+        what: 'forceOnlineReverification: fails when the source is unreachable and the entry has no marker', ...HASHICORP, ...withInputs(HASHICORP, { forceOnlineReverification: 'true' }),
+        answers: { [ZIP]: { refused: true } }, fails: 'CachedToolReverificationSourceUnreachable',
+    },
+    {
+        what: 'forceOnlineReverification: fails for OpenTofu when the source is unreachable', ...TOFU, ...withInputs(TOFU, { forceOnlineReverification: 'true' }), marker: true,
+        answers: { [ZIP]: { refused: true } }, fails: 'CachedToolReverificationSourceUnreachable',
     },
     {
         what: 'forceOnlineReverification: fails when the version is no longer published', ...HASHICORP, ...withInputs(HASHICORP, { forceOnlineReverification: 'true' }), marker: true,

@@ -64,8 +64,12 @@ const ROWS: Row[] = [
         answers: { [ARCHIVE]: { status: 404 } }, fails: 'TerraformDocsDownloadFailed',
     },
     {
-        what: 'forceOnlineReverification: is used when the source is unreachable', ...OFFICIAL, ...withInputs(OFFICIAL, { forceOnlineReverification: 'true' }), marker: true,
-        answers: { [ARCHIVE]: { refused: true } }, warns: 'ECONNREFUSED',
+        what: 'forceOnlineReverification: fails when the source is unreachable', ...OFFICIAL, ...withInputs(OFFICIAL, { forceOnlineReverification: 'true' }), marker: true,
+        answers: { [ARCHIVE]: { refused: true } }, fails: 'CachedToolReverificationSourceUnreachable',
+    },
+    {
+        what: 'forceOnlineReverification: fails when the source is unreachable and the entry has no marker', ...OFFICIAL, ...withInputs(OFFICIAL, { forceOnlineReverification: 'true' }),
+        answers: { [ARCHIVE]: { refused: true } }, fails: 'CachedToolReverificationSourceUnreachable',
     },
     {
         what: 'forceOnlineReverification: fails when the version is no longer published', ...OFFICIAL, ...withInputs(OFFICIAL, { forceOnlineReverification: 'true' }), marker: true,
