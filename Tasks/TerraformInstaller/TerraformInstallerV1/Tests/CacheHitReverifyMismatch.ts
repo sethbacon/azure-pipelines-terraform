@@ -46,6 +46,7 @@ tr.registerMock('./cosign-verifier', {
 });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     existsSync: (_p: string) => false, // no stored integrity marker
     readFileSync: (p: string, _enc?: string) => {
         if (p.includes('terraform-reverify')) {

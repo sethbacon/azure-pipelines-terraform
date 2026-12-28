@@ -50,6 +50,7 @@ tr.registerMock('./cosign-verifier', {
 });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     existsSync: (p: string) => p.includes('.installer-verified.sha256'), // marker EXISTS
     readFileSync: (_p: string, _enc?: string) => FIXED_HASH,
     createReadStream: (_p: string) => require('stream').Readable.from(Buffer.from('fake-zip-content')),

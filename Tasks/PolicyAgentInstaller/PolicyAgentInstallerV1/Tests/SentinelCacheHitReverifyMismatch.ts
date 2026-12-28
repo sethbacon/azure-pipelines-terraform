@@ -33,6 +33,7 @@ tr.registerMock('undici', { ProxyAgent: class { } });
 tr.registerMock('./gpg-verifier', { verifyGpgSignature: async () => { } });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     existsSync: (_p: string) => false, // no stored integrity marker
     readFileSync: (p: string, _enc?: string) => {
         if (p.includes('sentinel-reverify')) {

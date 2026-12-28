@@ -41,6 +41,7 @@ tr.registerMock('undici', { ProxyAgent: class { } });
 tr.registerMock('./gpg-verifier', { verifyGpgSignature: async () => { } });
 
 tr.registerMock('fs', {
+  readdirSync: () => [],
   chmodSync: () => { },
   readFileSync: () => Buffer.from('fake-zip')
 });

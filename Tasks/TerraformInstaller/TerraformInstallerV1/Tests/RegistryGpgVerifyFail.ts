@@ -75,6 +75,7 @@ tr.registerMock('./cosign-verifier', {
 });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     chmodSync: (_path: string, _mode: string) => { },
     createReadStream: (_path: string) => require('stream').Readable.from(Buffer.from('fake-zip-content')),
     // The discard-on-failure path deletes the rejected artifact (#204); the

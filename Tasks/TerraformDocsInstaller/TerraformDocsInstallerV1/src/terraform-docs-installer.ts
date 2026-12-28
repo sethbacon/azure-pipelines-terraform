@@ -9,7 +9,7 @@ import { fetchJson, fetchTextAllow404, downloadToFile, DOWNLOAD_TIMEOUT_MS } fro
 import { getBoolInputDefaultTrue, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
-import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
+import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker } from './tool-integrity';
 import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
@@ -80,6 +80,7 @@ export async function downloadTerraformDocs(inputVersion: string): Promise<strin
         verified = artifact.verified;
         // Every source serves an archive: .tar.gz on Unix, .zip on Windows.
         const toolDir = isWindows ? await tools.extractZip(artifact.path) : await tools.extractTar(artifact.path);
+        removeOtherFiles(toolDir, toolName + (isWindows ? ".exe" : ""));
         cachedToolPath = await tools.cacheDir(toolDir, toolName, version);
     } else {
         tasks.setVariable('terraformDocsDownloadedFrom', 'cache');
@@ -103,7 +104,7 @@ export async function downloadTerraformDocs(inputVersion: string): Promise<strin
         // disabled), re-verify against a freshly downloaded, verified release.
         //
         // forceOnlineReverification (default false) escalates even on a marker PASS:
-        // the marker lives beside the executable it protects (see verifyCachedTool's
+        // the marker lives in the same tool cache as the executable (see verifyCachedTool's
         // trust-boundary note), so an operator who does not trust that boundary on a
         // given agent can require the online check unconditionally instead.
         const forceReverify = tasks.getBoolInput("forceOnlineReverification", false);
@@ -111,8 +112,11 @@ export async function downloadTerraformDocs(inputVersion: string): Promise<strin
         if (!markerVerified || forceReverify) {
             await reverifyUnmarkedCacheEntry(downloadSource, version, cachedToolPath, exePath, markerVerified ? 'forced' : 'unmarked');
         }
-    } else if (verified) {
-        await writeCacheIntegrityMarker(cachedToolPath, exePath);
+    } else {
+        removeCacheIntegrityMarker(cachedToolPath);
+        if (verified) {
+            await writeCacheIntegrityMarker(cachedToolPath, exePath);
+        }
     }
 
     tasks.setVariable('terraformDocsLocation', exePath);
@@ -511,7 +515,7 @@ async function reverifyUnmarkedCacheEntry(downloadSource: string, version: strin
     if (freshHash !== cachedHash) {
         throw new Error(tasks.loc("CachedToolReverificationMismatch", toolLabel, freshHash, cachedHash));
     }
-    await writeCacheIntegrityMarker(toolDir, cachedExePath);
+    await admitReverifiedTool(toolDir, cachedExePath, toolLabel);
     console.log(tasks.loc("CachedToolReverified", toolLabel));
 }
 

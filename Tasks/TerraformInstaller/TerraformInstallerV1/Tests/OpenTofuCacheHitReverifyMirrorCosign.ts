@@ -66,6 +66,7 @@ tr.registerMock('./cosign-verifier', {
 });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     existsSync: (_p: string) => false, // no stored integrity marker
     createReadStream: (_p: string) => require('stream').Readable.from(Buffer.from('fake-zip-content')),
     writeFileSync: (p: string, _data: any, _enc?: string) => {

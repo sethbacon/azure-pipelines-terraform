@@ -44,6 +44,7 @@ tr.registerMock('./http-client', {
 tr.registerMock('undici', { ProxyAgent: class { } });
 
 tr.registerMock('fs', {
+  readdirSync: () => [],
   chmodSync: () => { },
   createReadStream: () => require('stream').Readable.from(Buffer.from('fake-archive'))
 });

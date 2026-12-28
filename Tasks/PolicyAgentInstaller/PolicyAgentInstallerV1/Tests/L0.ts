@@ -20,6 +20,7 @@ import './UrlSecretRedactionL0';
 // Table-driven: what a cache hit that has to be verified again does with each kind of
 // answer, and the rule that decides it (fetch-errors.ts).
 import './CacheRecheckL0';
+import './CacheContentsL0';
 import './FetchErrorsL0';
 
 // Table-driven class test for the egress-authorization defect class

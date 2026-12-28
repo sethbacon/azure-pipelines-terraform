@@ -441,6 +441,26 @@ describe('managed verifier resolution (class test #1027/#1118)', function () {
         }
     });
 
+    it('reuses an UNMARKED cache entry that matches the pin, without a download', async () => {
+        const row: Row = { what: '', source: 'managed', required: true, pin: 'match', expect: 'resolves', ran: 'managed', whichCalls: 0, unpinnedWarning: false };
+        armPin(row);
+        armDownload(row);
+        const origLog = console.log;
+        console.log = (m?: unknown) => { logs.push(String(m)); };
+        try {
+            await invoke(row);
+            // As 1.23.0 and earlier left it: the marker is inside the folder, not beside it.
+            const marker = path.dirname(ranPaths[0]) + '.installer-verified.sha256';
+            fs.renameSync(marker, path.join(path.dirname(ranPaths[0]), '.installer-verified.sha256'));
+            await invoke(row);
+            assert.ok(fs.existsSync(marker), 'the entry must be marked again');
+        } finally {
+            console.log = origLog;
+        }
+        assert.strictEqual(downloadCalls, 1, 'an offline agent must be able to keep using its cosign');
+        assert.strictEqual(ranPaths[1], ranPaths[0]);
+    });
+
     it('re-downloads, rather than admitting, an UNMARKED cache entry that does not match the pin', async () => {
         const row: Row = { what: '', source: 'managed', required: true, pin: 'match', expect: 'resolves', ran: 'managed', whichCalls: 0, unpinnedWarning: false };
         armPin(row);
@@ -454,7 +474,7 @@ describe('managed verifier resolution (class test #1027/#1118)', function () {
             // or a different tool under the same cache key): unverifiable, not
             // tampered — it must be replaced by a fresh, pin-verified download.
             fs.writeFileSync(cachedExe, Buffer.from('an entirely different binary\n'));
-            fs.rmSync(path.join(path.dirname(cachedExe), '.installer-verified.sha256'), { force: true });
+            fs.rmSync(path.dirname(cachedExe) + '.installer-verified.sha256');
             await invoke(row);
         } finally {
             console.log = origLog;

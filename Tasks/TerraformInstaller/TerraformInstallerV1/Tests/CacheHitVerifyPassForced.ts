@@ -44,6 +44,7 @@ tr.registerMock('./cosign-verifier', {
 });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     existsSync: (p: string) => p.includes('.installer-verified.sha256'), // marker EXISTS
     readFileSync: (p: string, _enc?: string) => {
         if (p.includes('.installer-verified.sha256')) {

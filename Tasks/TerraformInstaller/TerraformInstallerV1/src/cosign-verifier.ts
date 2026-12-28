@@ -121,7 +121,9 @@ async function resolveManagedCosign(required: boolean): Promise<string | null> {
         // downloaded it (and hard-fails if it changed underneath); the pin
         // comparison then re-asserts the digest this SHIPPED table names, so an
         // entry cached under this version key by anything other than the pinned
-        // asset is re-downloaded rather than admitted.
+        // asset is re-downloaded rather than admitted. The pin alone is enough for an
+        // entry without a marker (cached by 1.23.0 or earlier): it needs no download,
+        // so an offline agent can keep using its cosign.
         const markerVerified = await verifyCachedTool(cachedDir, cachedExe, cacheLabel).catch((error: unknown) => {
             // verifyCachedTool throws a BARE Error when a well-formed marker no
             // longer matches the cached executable -- i.e. the verifier itself was
@@ -130,11 +132,15 @@ async function resolveManagedCosign(required: boolean): Promise<string | null> {
             // thing that may degrade to a warning.
             throw new VerificationFailure(`The cached ${cacheLabel} this task uses to verify OpenTofu signatures failed its own integrity re-verification: ${error instanceof Error ? error.message : String(error)}`);
         });
-        if (markerVerified && (await hashFile(cachedExe)).toLowerCase() === pin.sha256.toLowerCase()) {
+        const verified = (await hashFile(cachedExe)).toLowerCase() === pin.sha256.toLowerCase();
+        if (verified && !markerVerified) {
+            await writeCacheIntegrityMarker(cachedDir, cachedExe);
+        }
+        if (verified) {
             tasks.debug(`Reusing the cached, pin-verified ${cacheLabel} at ${cachedExe}.`);
             return cachedExe;
         }
-        tasks.debug(`Cached ${cacheLabel} at ${cachedExe} carries no integrity marker or does not match the pinned digest; re-downloading it.`);
+        tasks.debug(`Cached ${cacheLabel} at ${cachedExe} does not match the pinned digest; re-downloading it.`);
     }
 
     // Literal host, deliberately: the destination of the verifier's own download

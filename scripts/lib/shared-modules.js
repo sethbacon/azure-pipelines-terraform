@@ -111,8 +111,8 @@ const FAMILIES = [
         ],
     },
     {
-        // The tests of the module above, and the cache-hit scenario that runs each
-        // installer against every kind of answer. The scenarios themselves differ per
+        // The tests of the module above, the cache-hit scenario that runs each installer
+        // against every kind of answer, and the check of what an install leaves in the cache. The scenarios themselves differ per
         // task and are not shared (CacheRecheckL0.ts).
         dirs: [
             'Tasks/TerraformInstaller/TerraformInstallerV1/Tests',
@@ -123,6 +123,7 @@ const FAMILIES = [
             'FetchErrorsL0.ts',
             'CacheRecheckScenario.ts',
             'CacheRecheckSuite.ts',
+            'CacheContentsSuite.ts',
         ],
     },
     {
