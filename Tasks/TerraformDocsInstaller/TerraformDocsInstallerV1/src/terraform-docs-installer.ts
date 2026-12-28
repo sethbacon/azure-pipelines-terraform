@@ -7,9 +7,10 @@ import fs = require('fs');
 import { randomUUID as uuidV4 } from 'crypto';
 import { fetchJson, fetchTextAllow404, downloadToFile, DOWNLOAD_TIMEOUT_MS } from './http-client';
 import { getBoolInputDefaultTrue, readUrlInput } from '@4cloudguru/pipeline-task-ado';
-import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, isVerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
+import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
 import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
+import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
 export { getPlatformString, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
@@ -285,7 +286,7 @@ async function downloadFromRegistry(version: string, registryUrl: string, mirror
             data.download_url,
             urlTokenSecrets,
         );
-        throw new Error(tasks.loc("TerraformDocsDownloadFailed", safeUrl, safeMsg));
+        throw reworded(exception, tasks.loc("TerraformDocsDownloadFailed", safeUrl, safeMsg));
     }
 
     if (data.sha256) {
@@ -373,7 +374,7 @@ async function downloadTo(url: string, fileName: string): Promise<string> {
     } catch (exception) {
         // A mirror download URL can embed operator basic-auth userinfo; strip it from
         // the interpolated message (no-op for the official GitHub release URLs) (#586).
-        throw new Error(tasks.loc("TerraformDocsDownloadFailed", redactUrlUserInfo(url), exception));
+        throw reworded(exception, tasks.loc("TerraformDocsDownloadFailed", redactUrlUserInfo(url), exception));
     }
 }
 
@@ -415,7 +416,7 @@ async function downloadFromMirrorUrl(url: string, fileName: string): Promise<str
     } catch (exception) {
         // A mirror download URL can embed operator basic-auth userinfo; strip it from
         // the interpolated message (#586).
-        throw new Error(tasks.loc("TerraformDocsDownloadFailed", redactUrlUserInfo(url), exception));
+        throw reworded(exception, tasks.loc("TerraformDocsDownloadFailed", redactUrlUserInfo(url), exception));
     }
     return destPath;
 }
@@ -444,14 +445,17 @@ export function parseSha256(sha256SumsContent: string, fileName: string): string
  * a fresh install would use and require the cached executable to byte-match the
  * freshly verified one:
  *
- * - Source UNREACHABLE (network/DNS/TLS failure, timeout, 5xx, offline or
- *   air-gapped agent, version no longer published): degrade gracefully — warn and
- *   fall back to the pre-existing trust-the-cache behavior. Offline cache reuse
- *   keeps working; requireChecksum=false skips the attempt (and warning) entirely.
- * - Source REACHABLE but the material FAILS verification (checksum mismatch) OR the
- *   reachable source WITHHOLDS a checksum requireChecksum makes mandatory (empty
- *   registry sha256, a 404'd-but-required sha256sum) — both surface as a typed
- *   VerificationFailure: fail closed. Never fall back to the cached copy.
+ * - Source UNREACHABLE (isSourceUnreachable: network/DNS/TLS failure, timeout, 5xx,
+ *   429, offline or air-gapped agent): degrade gracefully — warn and fall back to the
+ *   pre-existing trust-the-cache behavior. Offline cache reuse keeps working;
+ *   requireChecksum=false skips the attempt (and warning) entirely.
+ *   requireOnlineReverification or forceOnlineReverification fails the task instead.
+ * - ANYTHING ELSE fails closed, never falling back to the cached copy. Material that
+ *   fails verification (checksum mismatch), or that requireChecksum makes mandatory but
+ *   the source withholds (empty registry sha256, a 404'd-but-required sha256sum),
+ *   surfaces as a typed VerificationFailure.
+ *   Also an answer that cannot be used (a login page, a malformed checksum, a version
+ *   that is no longer published), a refused host, or a local failure such as a full disk.
  * - Cached executable differs from the freshly verified release: fail closed.
  * - Match: write the integrity marker so future cache hits verify locally
  *   (offline, one-time healing of pre-existing cache entries).
@@ -476,7 +480,7 @@ async function reverifyUnmarkedCacheEntry(downloadSource: string, version: strin
         // throw — they never return an unverified artifact.
         artifact = await downloadArtifact(downloadSource, version);
     } catch (err) {
-        if (isVerificationFailure(err)) {
+        if (!isSourceUnreachable(err)) {
             throw err;
         }
         // #778: on a shared persistent agent an operator can opt into failing
@@ -484,7 +488,10 @@ async function reverifyUnmarkedCacheEntry(downloadSource: string, version: strin
         // required re-verification cannot reach the source. Default (false)
         // preserves the availability-first degrade-with-warning behavior that
         // keeps offline/air-gapped cache reuse working.
-        if (tasks.getBoolInput("requireOnlineReverification", false)) {
+        // forceOnlineReverification says that the marker is not enough, so falling back
+        // to the cached copy would undo it. The input is read here, not `reason`: that
+        // is 'unmarked' for an entry without a marker, also when the input is on.
+        if (tasks.getBoolInput("requireOnlineReverification", false) || tasks.getBoolInput("forceOnlineReverification", false)) {
             throw new Error(tasks.loc("CachedToolReverificationSourceUnreachable", toolLabel, err instanceof Error ? err.message : String(err)));
         }
         tasks.warning(tasks.loc("CachedToolReverificationUnavailable", toolLabel, err instanceof Error ? err.message : String(err)));

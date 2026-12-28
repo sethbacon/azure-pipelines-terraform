@@ -70,6 +70,17 @@ describe('gpg-verifier: SHA256SUMS signature gate', function () {
         });
     });
 
+    it('throws a typed VerificationFailure that names the file when it is not a signature at all', async () => {
+        for (const content of ['<!DOCTYPE html><html><body>Sign in</body></html>', '-----BEGIN PGP SIGNATURE-----\n\nnot base64\n', '']) {
+            hc.fetchBufferAllow404 = async () => Buffer.from(content);
+            await assert.rejects(verifyGpgSignature(SUMS, SIG_URL, false), (err: unknown) => {
+                assert.ok(isVerificationFailure(err), `${JSON.stringify(content)}: ${String(err)}`);
+                assert.ok((err as Error).message.includes(SIG_URL), String(err));
+                return true;
+            });
+        }
+    });
+
     it('rejects a signature made by a key other than HashiCorp\'s', async () => {
         const { privateKey } = await openpgp.generateKey({
             userIDs: [{ name: 'Imposter', email: 'imposter@example.com' }],

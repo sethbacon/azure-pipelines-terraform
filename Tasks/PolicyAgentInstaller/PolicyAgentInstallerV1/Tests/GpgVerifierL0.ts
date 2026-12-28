@@ -7,6 +7,7 @@ import tasks = require('azure-pipelines-task-lib/task');
 import * as httpClient from '../src/http-client';
 import { verifyGpgSignature } from '../src/gpg-verifier';
 import { HASHICORP_GPG_PUBLIC_KEY } from '../src/hashicorp-gpg-key';
+import { isVerificationFailure } from '@4cloudguru/pipeline-task-core';
 
 // Direct (parent-process) unit tests for the GPG signature gate. These use the
 // REAL openpgp/crypto (the MockTestRunner integration scenarios stub openpgp away,
@@ -47,6 +48,17 @@ describe('gpg-verifier: SHA256SUMS signature gate', function () {
     it('propagates a transient fetch error fatally even when not required (does not conflate with a genuine 404)', async () => {
         hc.fetchBufferAllow404 = async () => { throw new Error('HTTP 503'); };
         await assert.rejects(verifyGpgSignature(SUMS, SIG_URL, false), /HTTP 503/);
+    });
+
+    it('throws a typed VerificationFailure that names the file when it is not a signature at all', async () => {
+        for (const content of ['<!DOCTYPE html><html><body>Sign in</body></html>', '-----BEGIN PGP SIGNATURE-----\n\nnot base64\n', '']) {
+            hc.fetchBufferAllow404 = async () => Buffer.from(content);
+            await assert.rejects(verifyGpgSignature(SUMS, SIG_URL, false), (err: unknown) => {
+                assert.ok(isVerificationFailure(err), `${JSON.stringify(content)}: ${String(err)}`);
+                assert.ok((err as Error).message.includes(SIG_URL), String(err));
+                return true;
+            });
+        }
     });
 
     it('rejects a signature made by a key other than HashiCorp\'s', async () => {

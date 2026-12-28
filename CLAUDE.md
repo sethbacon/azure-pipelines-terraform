@@ -299,6 +299,7 @@ Source: `Tasks/TerraformInstaller/TerraformInstallerV1/src/terraform-installer.t
 - Supports `latest` (queries HashiCorp checkpoint API; fails closed with an actionable error — pin an explicit `version` instead — rather than falling back to a stale version if the checkpoint API is unreachable)
 - Supports Windows, macOS, Linux on amd64, arm64, arm, 386
 - Verifies GPG signature of SHA256SUMS using HashiCorp's embedded public key (`gpg-verifier.ts`)
+- A cache hit without a valid integrity marker is re-downloaded and compared (all three installer tasks). Only an unreachable source (`isSourceUnreachable` in `fetch-errors.ts`, byte-identical in the three) leaves the cached binary in use, with a warning; any other error fails the task. Throw `reworded(error, message)` instead of `new Error(message)` when a download error gets a new message, or an outage no longer counts as one
 - `downloadSource=registry` with `binary=tofu` verifies a registry-advertised `.gpgsig` against OpenTofu's embedded key (`opentofu-gpg-key.ts`, TerraformInstallerV1-only, not a shared module); the key is chosen by binary (`releaseSigningKey`), never by the registry
 - Sets `terraformLocation` pipeline variable after install
 - Handles proxy configuration via `tasks.getHttpProxyConfiguration()`

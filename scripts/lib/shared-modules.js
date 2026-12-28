@@ -97,6 +97,35 @@ const FAMILIES = [
         ],
     },
     {
+        // Which download errors mean that the source was unreachable, shared by the
+        // same three installer tasks. Only those may leave a cached binary in use
+        // without re-verification, so an error that one task counts and another does
+        // not is a security difference.
+        dirs: [
+            'Tasks/TerraformInstaller/TerraformInstallerV1/src',
+            'Tasks/PolicyAgentInstaller/PolicyAgentInstallerV1/src',
+            'Tasks/TerraformDocsInstaller/TerraformDocsInstallerV1/src',
+        ],
+        modules: [
+            'fetch-errors.ts',
+        ],
+    },
+    {
+        // The tests of the module above, and the cache-hit scenario that runs each
+        // installer against every kind of answer. The scenarios themselves differ per
+        // task and are not shared (CacheRecheckL0.ts).
+        dirs: [
+            'Tasks/TerraformInstaller/TerraformInstallerV1/Tests',
+            'Tasks/PolicyAgentInstaller/PolicyAgentInstallerV1/Tests',
+            'Tasks/TerraformDocsInstaller/TerraformDocsInstallerV1/Tests',
+        ],
+        modules: [
+            'FetchErrorsL0.ts',
+            'CacheRecheckScenario.ts',
+            'CacheRecheckSuite.ts',
+        ],
+    },
+    {
         // URI-scheme validation shared by the two independent HTML sanitizer/gate
         // layers guarding the ServiceNow KB-publishing pipeline: Markdown2Html's
         // render-time sanitizeRenderedHtml() and PublishKbArticle's downstream

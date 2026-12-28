@@ -11,9 +11,10 @@ import { verifyGpgSignature } from './gpg-verifier';
 import { HASHICORP_GPG_PUBLIC_KEY } from './hashicorp-gpg-key';
 import { OPENTOFU_GPG_PUBLIC_KEY } from './opentofu-gpg-key';
 import { CosignSource, verifyCosignSignature } from './cosign-verifier';
-import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, isVerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
+import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
 import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
+import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
 export { getPlatformString, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
@@ -272,7 +273,7 @@ async function downloadZipFromHashiCorp(version: string): Promise<string> {
     try {
         zipPath = await retryAsync(() => tools.downloadTool(downloadUrl, fileName), DOWNLOAD_RETRY);
     } catch (exception) {
-        throw new Error(tasks.loc("TerraformDownloadFailed", downloadUrl, exception));
+        throw reworded(exception, tasks.loc("TerraformDownloadFailed", downloadUrl, exception));
     }
 
     const osPlatform = getPlatformString();
@@ -395,7 +396,7 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
             data.download_url,
             urlTokenSecrets,
         );
-        throw new Error(tasks.loc("TerraformDownloadFailed", safeUrl, safeMsg));
+        throw reworded(exception, tasks.loc("TerraformDownloadFailed", safeUrl, safeMsg));
     }
 
     // #1024: terraform-registry-backend has served shasums_url/shasums_signature_url
@@ -554,7 +555,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string, bin
     } catch (exception) {
         // downloadUrl embeds mirrorBaseUrl (possibly with userinfo); strip it from the
         // interpolated message (the userinfo is also setSecret-masked above) (#586).
-        throw new Error(tasks.loc("TerraformDownloadFailed", redactUrlUserInfo(downloadUrl), exception));
+        throw reworded(exception, tasks.loc("TerraformDownloadFailed", redactUrlUserInfo(downloadUrl), exception));
     }
 
     // Verify the mirror download. requireGpgSignature (default true) governs whether
@@ -648,16 +649,17 @@ export function parseSha256(sha256SumsContent: string, zipFileName: string): str
  * a fresh install would use and require the cached executable to byte-match the
  * freshly verified one:
  *
- * - Source UNREACHABLE (network/DNS/TLS failure, timeout, 5xx, offline or
- *   air-gapped agent, version no longer published): degrade gracefully — warn and
- *   fall back to the pre-existing trust-the-cache behavior. Offline cache reuse
- *   keeps working; requireChecksum=false skips the attempt (and warning) entirely.
- * - Source REACHABLE but the material FAILS verification (bad GPG/cosign signature,
- *   checksum mismatch) OR the reachable source WITHHOLDS material a require-flag
- *   makes mandatory (empty registry sha256, a 404'd-but-required SHA256SUMS/.sig)
- *   — both surface as a typed VerificationFailure: fail closed. The source is
- *   serving/withholding in a way that violates the required policy; never fall
- *   back to the cached copy.
+ * - Source UNREACHABLE (isSourceUnreachable: network/DNS/TLS failure, timeout, 5xx,
+ *   429, offline or air-gapped agent): degrade gracefully — warn and fall back to the
+ *   pre-existing trust-the-cache behavior. Offline cache reuse keeps working;
+ *   requireChecksum=false skips the attempt (and warning) entirely.
+ *   requireOnlineReverification or forceOnlineReverification fails the task instead.
+ * - ANYTHING ELSE fails closed, never falling back to the cached copy. Material that
+ *   fails verification (bad GPG/cosign signature, checksum mismatch), or that a
+ *   require-flag makes mandatory but the source withholds (empty registry sha256, a
+ *   404'd-but-required SHA256SUMS/.sig), surfaces as a typed VerificationFailure.
+ *   Also an answer that cannot be used (a login page, a malformed checksum, a version
+ *   that is no longer published), a refused host, or a local failure such as a full disk.
  * - Cached executable differs from the freshly verified release: fail closed.
  * - Match: write the integrity marker so future cache hits verify locally
  *   (offline, one-time healing of pre-existing cache entries).
@@ -685,7 +687,7 @@ async function reverifyUnmarkedCacheEntry(
     try {
         zipPath = await downloadVerifiedZip();
     } catch (err) {
-        if (isVerificationFailure(err)) {
+        if (!isSourceUnreachable(err)) {
             throw err;
         }
         // #778: on a shared persistent agent an operator can opt into failing
@@ -693,7 +695,10 @@ async function reverifyUnmarkedCacheEntry(
         // required re-verification cannot reach the source. Default (false)
         // preserves the availability-first degrade-with-warning behavior that
         // keeps offline/air-gapped cache reuse working.
-        if (tasks.getBoolInput("requireOnlineReverification", false)) {
+        // forceOnlineReverification says that the marker is not enough, so falling back
+        // to the cached copy would undo it. The input is read here, not `reason`: that
+        // is 'unmarked' for an entry without a marker, also when the input is on.
+        if (tasks.getBoolInput("requireOnlineReverification", false) || tasks.getBoolInput("forceOnlineReverification", false)) {
             throw new Error(tasks.loc("CachedToolReverificationSourceUnreachable", toolLabel, err instanceof Error ? err.message : String(err)));
         }
         tasks.warning(tasks.loc("CachedToolReverificationUnavailable", toolLabel, err instanceof Error ? err.message : String(err)));
@@ -894,7 +899,7 @@ async function downloadZipFromOpenTofu(version: string): Promise<string> {
     try {
         zipPath = await retryAsync(() => tools.downloadTool(downloadUrl, fileName), DOWNLOAD_RETRY);
     } catch (exception) {
-        throw new Error(tasks.loc("TerraformDownloadFailed", downloadUrl, exception));
+        throw reworded(exception, tasks.loc("TerraformDownloadFailed", downloadUrl, exception));
     }
 
     // SHA256 verification via SHA256SUMS file

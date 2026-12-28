@@ -17,6 +17,10 @@ import './RegistryAllowedHostsL0';
 import './RegistryVersionResolverL0';
 // Direct unit tests for the shared url-secret-redaction module (#776).
 import './UrlSecretRedactionL0';
+// Table-driven: what a cache hit that has to be verified again does with each kind of
+// answer, and the rule that decides it (fetch-errors.ts).
+import './CacheRecheckL0';
+import './FetchErrorsL0';
 
 // Table-driven class test for the egress-authorization defect class
 // (#161/#191/#200/#201, sibling azure-pipelines-packer #161). Imported for its

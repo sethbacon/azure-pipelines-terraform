@@ -7,6 +7,7 @@ import path = require('path');
 import { createHash, randomUUID as uuidV4 } from 'crypto';
 import { pipeline } from 'stream/promises';
 import { fetchBufferAllow404 } from './http-client';
+import { reworded } from './fetch-errors';
 import { retryAsync, VerificationFailure, discardArtifactOnFailure } from '@4cloudguru/pipeline-task-core';
 import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
 import { COSIGN_PINNED_TAG, COSIGN_PINNED_VERSION, resolveCosignPin } from './cosign-pins';
@@ -124,11 +125,9 @@ async function resolveManagedCosign(required: boolean): Promise<string | null> {
         const markerVerified = await verifyCachedTool(cachedDir, cachedExe, cacheLabel).catch((error: unknown) => {
             // verifyCachedTool throws a BARE Error when a well-formed marker no
             // longer matches the cached executable -- i.e. the verifier itself was
-            // altered on this agent since it was verified. Retype it: a bare Error
-            // propagating out of here is caught by reverifyUnmarkedCacheEntry's
-            // transient-failure branch, which warns and proceeds with the cached,
-            // never-verified tofu binary (#589/19). Tampering with the verifier is
-            // the last thing that may degrade to a warning.
+            // altered on this agent since it was verified. Retype it (#589/19):
+            // tampering with the verifier is a verification failure, and the last
+            // thing that may degrade to a warning.
             throw new VerificationFailure(`The cached ${cacheLabel} this task uses to verify OpenTofu signatures failed its own integrity re-verification: ${error instanceof Error ? error.message : String(error)}`);
         });
         if (markerVerified && (await hashFile(cachedExe)).toLowerCase() === pin.sha256.toLowerCase()) {
@@ -352,7 +351,7 @@ export async function verifyCosignSignature(
         certificateBytes = await fetchBufferAllow404(certificateUrl);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Cosign signature/certificate fetch failed for OpenTofu verification (not a 404): ${message}`);
+        throw reworded(error, `Cosign signature/certificate fetch failed for OpenTofu verification (not a 404): ${message}`);
     }
 
     if (signatureBytes === null || certificateBytes === null) {
@@ -378,9 +377,8 @@ export async function verifyCosignSignature(
     const signaturePath = path.join(scratchDir, 'sha256sums.sig');
     const certificatePath = path.join(scratchDir, 'sha256sums.pem');
 
-    // Deliberately outside the verify try/catch below: a local write failure is
-    // transport-like, not a signature failure, and must never be reclassified as
-    // a VerificationFailure.
+    // Deliberately outside the verify try/catch below: a local write failure is not
+    // a signature failure, and must never be reported as one.
     fs.writeFileSync(sha256SumsPath, sha256SumsContent);
     fs.writeFileSync(signaturePath, signatureBytes);
     fs.writeFileSync(certificatePath, certificateBytes);

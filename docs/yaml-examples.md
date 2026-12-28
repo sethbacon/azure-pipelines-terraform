@@ -204,7 +204,7 @@ The managed cosign is itself downloaded from github.com. An agent that cannot re
 
 ### Re-verify the tool cache on a shared agent
 
-A cached binary that carries no local integrity marker is re-downloaded and re-verified before use whenever `requireChecksum` is on, and an unreachable source only produces a warning. `requireOnlineReverification` turns that warning into a failure. `forceOnlineReverification` goes further: every cache hit is re-downloaded and compared byte for byte with the cached copy, even when its marker is valid. Both default to `false`, which keeps offline and air-gapped cache reuse working.
+A cached binary that carries no local integrity marker is re-downloaded and re-verified before use whenever `requireChecksum` is on. An unreachable source (network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the task. `requireOnlineReverification` turns that warning into a failure. `forceOnlineReverification` goes further: every cache hit is re-downloaded and compared byte for byte with the cached copy, even when its marker is valid, and an unreachable source always fails the task. Both default to `false`, which keeps offline and air-gapped cache reuse working.
 
 ```yaml
 - task: PipelineTerraformInstaller@1
@@ -1982,11 +1982,14 @@ it.
 
 On a persistent self-hosted agent the tool cache outlives the job. A cached
 binary that carries no local integrity marker is re-downloaded and re-verified
-before use whenever `requireChecksum` is on, and an unreachable source only
-produces a warning. `requireOnlineReverification` turns that warning into a
-failure. `forceOnlineReverification` re-downloads every cache hit and compares it
-byte for byte with the cached copy, even when its marker is valid. Both default to
-`false`, which keeps offline and air-gapped cache reuse working.
+before use whenever `requireChecksum` is on. An unreachable source (network, DNS or
+TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer
+that cannot be used, such as a login page or HTTP 403 or 404, fails the task.
+`requireOnlineReverification` turns that warning into a failure.
+`forceOnlineReverification` re-downloads every cache hit and compares it byte for
+byte with the cached copy, even when its marker is valid, and an unreachable source
+always fails the task. Both default to `false`, which keeps offline and air-gapped
+cache reuse working.
 
 ```yaml
 - task: PipelinePolicyAgentInstaller@1
@@ -2915,11 +2918,14 @@ it.
 ### Re-verify the tool cache on a shared agent
 
 A cached binary that carries no local integrity marker is re-downloaded and
-re-verified before use whenever `requireChecksum` is on, and an unreachable source
-only produces a warning. `requireOnlineReverification` turns that warning into a
-failure. `forceOnlineReverification` re-downloads every cache hit and compares it
-byte for byte with the cached copy, even when its marker is valid. Both default to
-`false`, which keeps offline and air-gapped cache reuse working.
+re-verified before use whenever `requireChecksum` is on. An unreachable source
+(network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any
+other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the
+task. `requireOnlineReverification` turns that warning into a failure.
+`forceOnlineReverification` re-downloads every cache hit and compares it byte for
+byte with the cached copy, even when its marker is valid, and an unreachable source
+always fails the task. Both default to `false`, which keeps offline and air-gapped
+cache reuse working.
 
 ```yaml
 - task: PipelineTerraformDocsInstaller@1
