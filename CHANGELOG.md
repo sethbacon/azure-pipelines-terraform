@@ -4,6 +4,14 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.23.1](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.23.0...v1.23.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **security:** cache only the installed tool and its licence terms ([#1373](https://github.com/sethbacon/azure-pipelines-terraform/issues/1373)) ([f45bf53](https://github.com/sethbacon/azure-pipelines-terraform/commit/f45bf536f8321575c3038998b13d5f0e2bbcc81b))
+* **security:** clear the older AWS key names before federated sign-in ([#1372](https://github.com/sethbacon/azure-pipelines-terraform/issues/1372)) ([94c57b4](https://github.com/sethbacon/azure-pipelines-terraform/commit/94c57b4a37614965b83814ec33e21ecb1668b33e))
+
 ## [1.23.0](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.22.5...v1.23.0) (2026-12-28)
 
 
