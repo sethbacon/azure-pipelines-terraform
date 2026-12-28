@@ -32,6 +32,7 @@ tr.registerMock('undici', { ProxyAgent: class { } });
 tr.registerMock('./gpg-verifier', { verifyGpgSignature: async () => { } });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     existsSync: (_p: string) => false, // no stored integrity marker
     readFileSync: (_p: string, _enc?: string) => Buffer.from('shared-binary-content'),
     createReadStream: (_p: string) => require('stream').Readable.from(Buffer.from('shared-binary-content')),

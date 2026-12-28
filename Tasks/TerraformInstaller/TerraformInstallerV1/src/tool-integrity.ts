@@ -34,9 +34,20 @@ import crypto = require('crypto');
 import { pipeline } from 'stream/promises';
 import { VerificationFailure } from '@4cloudguru/pipeline-task-core';
 
-// File name of the local, per-cached-tool-directory integrity marker written after
-// a verified download (see writeCacheIntegrityMarker / verifyCachedTool below).
+// Ending of the local integrity marker written after a verified download (see
+// writeCacheIntegrityMarker / verifyCachedTool below). The marker is kept next to the
+// cached tool directory (`x64.installer-verified.sha256` beside `x64`), not in it.
+// Versions up to 1.23.0 copied a whole archive into the directory and kept the marker
+// there, so an archive could supply the marker itself. Those markers are no longer read:
+// such an entry counts as unmarked, and its next use verifies it again.
 const CACHE_INTEGRITY_MARKER = ".installer-verified.sha256";
+
+// The markers that versions up to 1.23.0 kept inside the cached directory.
+const OLD_MARKER_PATTERN = /^\.installer-verified\.sha256(\..+\.tmp)?$/;
+
+// Licence terms have to stay with the binary. HashiCorp ships EULA.txt and
+// TermsOfEvaluation.txt with Sentinel and the Terraform Policy tools.
+const LICENCE_FILE_PATTERN = /^(licen[cs]e|eula|termsofevaluation)(\.(txt|md))?$/i;
 
 // A marker's content must be exactly one 64-character SHA256 digest. Anything else --
 // empty, truncated, or non-hex -- means the marker is UNVERIFIABLE, not that the tool
@@ -70,6 +81,46 @@ export async function verifySha256(filePath: string, expectedHash: string): Prom
     tasks.debug(`SHA256 verification passed: ${actualHash}`);
 }
 
+function getMarkerPath(toolDir: string): string {
+    return `${toolDir}${CACHE_INTEGRITY_MARKER}`;
+}
+
+/**
+ * Deletes everything in `toolDir` except the executable and its licence terms, and
+ * returns the names. The whole directory goes on PATH, but only the executable is ever
+ * verified, so any other file an archive brought along would be run unchecked.
+ */
+export function removeOtherFiles(toolDir: string, exeName: string): string[] {
+    // Windows also finds the executable under a name in another case.
+    const comparable = (name: string) => (os.type() === 'Windows_NT' ? name.toLowerCase() : name);
+    const others = fs.readdirSync(toolDir)
+        .filter(name => comparable(name) !== comparable(exeName) && !LICENCE_FILE_PATTERN.test(name));
+    for (const name of others) {
+        fs.rmSync(path.join(toolDir, name), { recursive: true, force: true });
+    }
+    return others;
+}
+
+/**
+ * Records that the cached executable matched a freshly verified release. That says
+ * nothing about the other files in the directory, so those are deleted first.
+ */
+export async function admitReverifiedTool(toolDir: string, exePath: string, toolLabel: string): Promise<void> {
+    const removed = removeOtherFiles(toolDir, path.basename(exePath)).filter(name => !OLD_MARKER_PATTERN.test(name));
+    if (removed.length > 0) {
+        tasks.warning(tasks.loc("CachedToolOtherFilesRemoved", toolLabel, removed.map(name => JSON.stringify(name)).join(', ')));
+    }
+    await writeCacheIntegrityMarker(toolDir, exePath);
+}
+
+/**
+ * Deletes a marker that outlived the directory it describes, which happens when only the
+ * directory was deleted. Best effort: a marker that stays can only fail a later check.
+ */
+export function removeCacheIntegrityMarker(toolDir: string): void {
+    try { fs.unlinkSync(getMarkerPath(toolDir)); } catch { /* usually there is none */ }
+}
+
 /**
  * Writes a local integrity marker recording the SHA256 of the just-verified,
  * just-cached executable, so a later job's cache hit for the same tool/version can
@@ -79,7 +130,7 @@ export async function verifySha256(filePath: string, expectedHash: string): Prom
  * trust-the-cache behavior.
  */
 export async function writeCacheIntegrityMarker(toolDir: string, exePath: string): Promise<void> {
-    const markerPath = path.join(toolDir, CACHE_INTEGRITY_MARKER);
+    const markerPath = getMarkerPath(toolDir);
     // ATOMIC: write to a temp name in the SAME directory, then rename into place. A
     // plain writeFileSync interrupted mid-write -- agent disk full, job cancellation,
     // a container kill -- leaves a marker that exists and is readable but is empty or
@@ -119,14 +170,14 @@ export async function writeCacheIntegrityMarker(toolDir: string, exePath: string
  * - Marker present, well-formed, and it does not match: the cached executable changed
  *   since it was verified (tampering or corruption on a shared agent) — fail closed.
  *
- * Trust-boundary note: the marker lives next to the executable it protects, so an
+ * Trust-boundary note: the marker lives in the same tool cache as the executable, so an
  * attacker who can rewrite the cached binary under the agent account can rewrite
  * the marker to match. This check is defense-in-depth against corruption and
  * cross-job verification-policy mixing, not against an attacker who already has
  * write access to the agent's tool cache (who effectively owns the agent).
  */
 export async function verifyCachedTool(toolDir: string, exePath: string, toolLabel: string): Promise<boolean> {
-    const markerPath = path.join(toolDir, CACHE_INTEGRITY_MARKER);
+    const markerPath = getMarkerPath(toolDir);
     if (!fs.existsSync(markerPath)) {
         tasks.debug(`Cache hit for ${toolLabel}: no stored integrity marker found (cached before this check existed, or without checksum verification).`);
         return false;

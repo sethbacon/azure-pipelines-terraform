@@ -66,6 +66,7 @@ tr.registerMock('./cosign-verifier', {
 // fs: createReadStream feeds verifySha256's streaming hash (#728); readFileSync
 // stays for anything else (e.g. GPG paths) that might still read the file whole.
 tr.registerMock('fs', {
+    readdirSync: () => [],
     chmodSync: (_path: string, _mode: string) => { },
     readFileSync: (_path: string) => Buffer.from('tampered-zip-content'),
     createReadStream: (_path: string) => require('stream').Readable.from(Buffer.from('tampered-zip-content'))

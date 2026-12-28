@@ -33,6 +33,7 @@ tr.registerMock('./http-client', {
 tr.registerMock('undici', { ProxyAgent: class { } });
 
 tr.registerMock('fs', {
+  readdirSync: () => [],
   existsSync: () => false, // no stored integrity marker
   readFileSync: (p: string, _enc?: string) => {
     if (p.includes('terraform-docs-reverify')) {

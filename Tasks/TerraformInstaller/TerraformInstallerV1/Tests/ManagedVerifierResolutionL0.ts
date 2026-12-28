@@ -454,7 +454,7 @@ describe('managed verifier resolution (class test #1027/#1118)', function () {
             // or a different tool under the same cache key): unverifiable, not
             // tampered — it must be replaced by a fresh, pin-verified download.
             fs.writeFileSync(cachedExe, Buffer.from('an entirely different binary\n'));
-            fs.rmSync(path.join(path.dirname(cachedExe), '.installer-verified.sha256'), { force: true });
+            fs.rmSync(path.dirname(cachedExe) + '.installer-verified.sha256');
             await invoke(row);
         } finally {
             console.log = origLog;

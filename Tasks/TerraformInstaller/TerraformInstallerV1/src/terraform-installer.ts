@@ -13,7 +13,7 @@ import { OPENTOFU_GPG_PUBLIC_KEY } from './opentofu-gpg-key';
 import { CosignSource, verifyCosignSignature } from './cosign-verifier';
 import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
-import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
+import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker } from './tool-integrity';
 import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
@@ -180,6 +180,7 @@ export async function downloadTerraform(inputVersion: string): Promise<string> {
         }
 
         const terraformUnzippedPath = await tools.extractZip(zipPath);
+        removeOtherFiles(terraformUnzippedPath, terraformToolName + getExecutableExtension());
         cachedToolPath = await tools.cacheDir(terraformUnzippedPath, terraformToolName, version);
     } else {
         tasks.setVariable('terraformDownloadedFrom', 'cache');
@@ -203,7 +204,7 @@ export async function downloadTerraform(inputVersion: string): Promise<string> {
         // disabled), re-verify against a freshly downloaded, verified release.
         //
         // forceOnlineReverification (default false) escalates even on a marker PASS:
-        // the marker lives beside the executable it protects (see verifyCachedTool's
+        // the marker lives in the same tool cache as the executable (see verifyCachedTool's
         // trust-boundary note), so an operator who does not trust that boundary on a
         // given agent can require the online check unconditionally instead.
         const forceReverify = tasks.getBoolInput("forceOnlineReverification", false);
@@ -218,8 +219,11 @@ export async function downloadTerraform(inputVersion: string): Promise<string> {
                 markerVerified ? 'forced' : 'unmarked',
             );
         }
-    } else if (verified) {
-        await writeCacheIntegrityMarker(cachedToolPath, terraformPath);
+    } else {
+        removeCacheIntegrityMarker(cachedToolPath);
+        if (verified) {
+            await writeCacheIntegrityMarker(cachedToolPath, terraformPath);
+        }
     }
 
     // PipelineTerraformTask locates the binary via tasks.which() (a PATH lookup),
@@ -714,7 +718,7 @@ async function reverifyUnmarkedCacheEntry(
     if (freshHash !== cachedHash) {
         throw new Error(tasks.loc("CachedToolReverificationMismatch", toolLabel, freshHash, cachedHash));
     }
-    await writeCacheIntegrityMarker(toolDir, cachedExePath);
+    await admitReverifiedTool(toolDir, cachedExePath, toolLabel);
     console.log(tasks.loc("CachedToolReverified", toolLabel));
 }
 
@@ -829,6 +833,7 @@ async function downloadTofu(inputVersion: string): Promise<string> {
                 tasks.setVariable('terraformDownloadedFrom', 'opentofu');
         }
         const unzippedPath = await tools.extractZip(zipPath);
+        removeOtherFiles(unzippedPath, tofuToolName + getExecutableExtension());
         cachedToolPath = await tools.cacheDir(unzippedPath, tofuToolName, version);
     } else {
         tasks.setVariable('terraformDownloadedFrom', 'cache');
@@ -857,8 +862,11 @@ async function downloadTofu(inputVersion: string): Promise<string> {
                 markerVerified ? 'forced' : 'unmarked',
             );
         }
-    } else if (verified) {
-        await writeCacheIntegrityMarker(cachedToolPath, tofuPath);
+    } else {
+        removeCacheIntegrityMarker(cachedToolPath);
+        if (verified) {
+            await writeCacheIntegrityMarker(cachedToolPath, tofuPath);
+        }
     }
 
     // See the matching comment in downloadTerraform: PipelineTerraformTask finds

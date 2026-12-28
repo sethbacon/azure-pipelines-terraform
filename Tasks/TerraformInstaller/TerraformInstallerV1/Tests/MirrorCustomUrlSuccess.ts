@@ -1,5 +1,6 @@
 import ma = require('azure-pipelines-task-lib/mock-answer');
 import tmrm = require('azure-pipelines-task-lib/mock-run');
+import fs = require('fs');
 import path = require('path');
 
 const tp = path.join(__dirname, 'MirrorCustomUrlSuccessL0.js');
@@ -53,6 +54,7 @@ tr.registerMock('./http-client', {
 
 tr.registerMock('crypto', { randomUUID: () => 'test-uuid-1234' });
 tr.registerMock('undici', { ProxyAgent: class { } });
+tr.registerMock('fs', { ...fs, readdirSync: () => [] }); // the extracted folder does not exist
 
 // gpg-verifier: mock to prevent openpgp from loading (not used in mirror path)
 tr.registerMock('./gpg-verifier', {

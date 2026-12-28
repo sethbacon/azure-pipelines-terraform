@@ -45,6 +45,7 @@ tr.registerMock('./cosign-verifier', {
 
 // fs: readFileSync for verifySha256, chmodSync skipped on Windows
 tr.registerMock('fs', {
+    readdirSync: () => [],
     chmodSync: (_path: string, _mode: string) => { },
     createReadStream: (_path: string) => require('stream').Readable.from(Buffer.from('fake-zip-content'))
 });

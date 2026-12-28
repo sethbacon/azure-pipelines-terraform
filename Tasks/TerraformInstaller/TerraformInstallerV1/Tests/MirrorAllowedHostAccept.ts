@@ -1,5 +1,6 @@
 import ma = require('azure-pipelines-task-lib/mock-answer');
 import tmrm = require('azure-pipelines-task-lib/mock-run');
+import fs = require('fs');
 import path = require('path');
 
 // #799 follow-up: mirrorAllowedHosts is set and the mirror host is a PRIVATE IP
@@ -39,6 +40,7 @@ tr.registerMock('./http-client', {
 });
 
 tr.registerMock('undici', { ProxyAgent: class { } });
+tr.registerMock('fs', { ...fs, readdirSync: () => [] }); // the extracted folder does not exist
 tr.registerMock('./gpg-verifier', { verifyGpgSignature: async () => { } });
 tr.registerMock('./cosign-verifier', { verifyCosignSignature: async () => { } });
 

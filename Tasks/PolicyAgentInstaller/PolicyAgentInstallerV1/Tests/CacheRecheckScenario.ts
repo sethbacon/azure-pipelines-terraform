@@ -74,6 +74,7 @@ tr.registerMock('dns', {
 });
 tr.registerMock('fs', {
     ...fs,
+    readdirSync: () => [],
     existsSync: (file: string) => file.includes(MARKER) && scenario.marker === true,
     readFileSync: (file: string) => (file.includes(MARKER) ? HASH : Buffer.from('content')),
     writeFileSync: (file: string) => console.log(`WRITTEN ${file}`),

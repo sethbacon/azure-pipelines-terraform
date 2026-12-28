@@ -422,22 +422,25 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
 
     describe('B2. the cache-integrity marker\'s edge states (#198/#136)', () => {
         const MARKER = '.installer-verified.sha256';
+        let root: string;
         let dir: string;
         let exe: string;
 
         beforeEach(() => {
-            dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-trust-cache-'));
+            root = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-trust-cache-'));
+            dir = path.join(root, 'x64'); // as in the tool cache: the marker goes beside it
+            fs.mkdirSync(dir);
             exe = path.join(dir, 'terraform');
             fs.writeFileSync(exe, 'cached-terraform-binary');
         });
-        afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+        afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
         const actualDigest = () => crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
 
         for (const row of MARKER_ROWS) {
             it(`${row.expect === 'throws' ? 'fails on' : `reports ${row.expect} for`} ${row.what}`, async () => {
                 if (row.marker !== undefined) {
-                    fs.writeFileSync(path.join(dir, MARKER), row.marker === 'MATCH' ? actualDigest() : row.marker);
+                    fs.writeFileSync(dir + MARKER, row.marker === 'MATCH' ? actualDigest() : row.marker);
                 }
                 if (row.expect === 'throws') {
                     await assert.rejects(verifyCachedTool(dir, exe, 'terraform 1.9.8'));
@@ -449,15 +452,15 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
 
         it('writes the marker atomically, leaving no temp file behind', async () => {
             await writeCacheIntegrityMarker(dir, exe);
-            assert.strictEqual(fs.readFileSync(path.join(dir, MARKER), 'utf8'), actualDigest());
+            assert.strictEqual(fs.readFileSync(dir + MARKER, 'utf8'), actualDigest());
             assert.deepStrictEqual(
-                fs.readdirSync(dir).filter(f => f.endsWith('.tmp')), [],
+                fs.readdirSync(root).filter(f => f.endsWith('.tmp')), [],
                 'an atomic write must not leave a temp file behind',
             );
         });
 
         it('heals a torn marker: re-writing restores a verifiable entry', async () => {
-            fs.writeFileSync(path.join(dir, MARKER), 'aabbccddeeff');
+            fs.writeFileSync(dir + MARKER, 'aabbccddeeff');
             assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8'), false, 'a torn marker must read as unverifiable');
             await writeCacheIntegrityMarker(dir, exe);
             assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8'), true, 're-writing must restore a verifiable entry');

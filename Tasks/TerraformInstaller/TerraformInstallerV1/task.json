@@ -217,6 +217,7 @@
         "ForcingOnlineReverification": "Cache hit for %s has a valid local integrity marker, but forceOnlineReverification is enabled. Re-downloading the release to re-verify online rather than trusting the marker; set requireChecksum to false to skip this.",
         "CachedToolReverificationUnavailable": "Could not re-verify cached %s: %s. Proceeding with the cached executable — expected for offline/air-gapped agents; set requireChecksum to false to skip the attempt and silence this warning.",
         "CachedToolReverificationSourceUnreachable": "Could not re-verify cached %s: %s. requireOnlineReverification or forceOnlineReverification is enabled, so the task fails rather than trusting the cache entry. Ensure the configured source is reachable, or disable both inputs to fall back to using the cached executable with a warning.",
+        "CachedToolOtherFilesRemoved": "The folder of cached %s held files that are not part of the tool, which were deleted because the folder is put on PATH: %s.",
         "CachedToolReverificationMismatch": "Cached %s does not match the freshly downloaded, verified release (verified: %s, cached: %s). The cached copy was either never verified or has been altered since caching; clear the agent's tool cache for this version and re-run.",
         "CachedToolReverified": "Cached %s re-verified against the freshly downloaded, verified release; integrity marker written for future cache hits."
     }
