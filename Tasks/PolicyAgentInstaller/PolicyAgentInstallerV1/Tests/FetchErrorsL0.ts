@@ -17,8 +17,9 @@ describe('fetch-errors: which errors mean that the source is unreachable', funct
     this.timeout(30000);
 
     const URL_USED = 'https://releases.example.com/x';
-    const destination = () => path.join(os.tmpdir(), `fetch-errors-${crypto.randomUUID()}`);
+    const destination = () => path.join(folder, crypto.randomUUID());
     const real = { fetch: globalThis.fetch, random: Math.random };
+    let folder: string;
     let server: http.Server;
     let host: string;
     let closed: string;
@@ -28,6 +29,7 @@ describe('fetch-errors: which errors mean that the source is unreachable', funct
     });
 
     before(async () => {
+        folder = fs.mkdtempSync(path.join(os.tmpdir(), 'fetch-errors-'));
         Math.random = () => 0; // the shortest wait between attempts
         server = http.createServer((request, response) => {
             if (request.url === '/break-off') {
@@ -48,6 +50,7 @@ describe('fetch-errors: which errors mean that the source is unreachable', funct
     after(async () => {
         Math.random = real.random;
         await new Promise(resolve => server.close(resolve));
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
     });
     afterEach(() => { globalThis.fetch = real.fetch; });
 
@@ -107,12 +110,8 @@ describe('fetch-errors: which errors mean that the source is unreachable', funct
         fs.writeFileSync(file, '');
         const below = path.join(file, 'x');
         globalThis.fetch = (async () => new Response('content')) as unknown as typeof fetch;
-        try {
-            for (const error of [await failureOf(downloadToFile(URL_USED, below, 5000, async () => { })), await failureOf(tools.downloadTool(`http://${host}/200`, below))]) {
-                assert.ok(!isSourceUnreachable(error), String(error));
-            }
-        } finally {
-            fs.unlinkSync(file);
+        for (const error of [await failureOf(downloadToFile(URL_USED, below, 5000, async () => { })), await failureOf(tools.downloadTool(`http://${host}/200`, below))]) {
+            assert.ok(!isSourceUnreachable(error), String(error));
         }
     });
 
