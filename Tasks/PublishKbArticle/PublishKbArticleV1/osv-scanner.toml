@@ -1,0 +1,34 @@
+# OSV-Scanner reads this file only for the package-lock.json beside it.
+# The same six domutils advisories are accepted, until the same date, in
+# scripts/lib/npm-audit-exceptions.json. SECURITY.md has the full reasoning.
+# Remove these entries once a cheerio release accepts domutils 4.1.0 or later.
+
+[[IgnoredVulns]]
+id = "GHSA-42h4-gpjh-8xhf"
+effectiveUntil = 2027-03-23
+reason = "domutils 3.2.2 through cheerio. Bounded by the 512-level depth limit in html-sanitizer.ts loadHtml(). Fixed only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+
+[[IgnoredVulns]]
+id = "GHSA-qx47-vpjg-465w"
+effectiveUntil = 2027-03-23
+reason = "domutils 3.2.2 through cheerio. Bounded by the 512-level depth limit in html-sanitizer.ts loadHtml(). Fixed only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+
+[[IgnoredVulns]]
+id = "GHSA-f3vc-4w2g-4762"
+effectiveUntil = 2027-03-23
+reason = "domutils 3.2.2 through cheerio. Bounded by the 512-level depth limit in html-sanitizer.ts loadHtml(). Fixed only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+
+[[IgnoredVulns]]
+id = "GHSA-5pwf-qwq7-cwxj"
+effectiveUntil = 2027-03-23
+reason = "domutils 3.2.2 through cheerio. Not called by this task or by the cheerio code it uses. Fixed only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+
+[[IgnoredVulns]]
+id = "GHSA-pvqx-4ghw-x6gp"
+effectiveUntil = 2027-03-23
+reason = "domutils 3.2.2 through cheerio. Not called by this task or by the cheerio code it uses. Fixed only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
+
+[[IgnoredVulns]]
+id = "GHSA-67qx-9g9r-35qr"
+effectiveUntil = 2027-03-23
+reason = "domutils 3.2.2 through cheerio. Not called by this task or by the cheerio code it uses. Fixed only in domutils 4.1.0, which cheerio-select 2.1.0 cannot run on. See SECURITY.md."
