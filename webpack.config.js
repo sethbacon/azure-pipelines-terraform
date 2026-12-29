@@ -59,7 +59,7 @@ module.exports = {
                     globOptions: {
                         dot: true,
                         gitignore: false,
-                        ignore: ["**/Tests/**", "**/*.ts", "**/tsconfig*.json", "**/.eslintrc.json"],
+                        ignore: ["**/Tests/**", "**/*.ts", "**/tsconfig*.json", "**/.eslintrc.json", "**/osv-scanner.toml"],
                     },
                     to: "Tasks",
                     // Ship the tasks exactly as compiled. Terser processes every

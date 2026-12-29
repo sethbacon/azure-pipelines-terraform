@@ -154,7 +154,7 @@ Every task's job in `unit-test.yml` runs **two** `npm audit` passes — `npm aud
 
 **The low-severity gap is covered by the weekly OSV scan, not the PR gate.** `weekly-security.yml`'s `osv-scan` job calls `4cloudguru/shared-workflows`' `osv-scan` action with no severity filter — it reports vulnerabilities of every severity, including the low findings `npm audit --audit-level=moderate` passes over and advisories the npm registry's own database does not carry. A finding does not fail the scheduled run; it files, or comments on, a tracked GitHub issue (the `Create issue on new vulnerabilities` step, labeled `security, dependencies`, linking back to the run), while a scanner that could not run fails the job — this is the triage mechanism, run weekly rather than gating every PR.
 
-**Standing OSV suppressions: none.** The root `osv-scanner.toml`, which held only the `glob` entry above, was deleted on 2026-12-23. Every lockfile is scanned unfiltered.
+**Standing OSV suppressions: the six `domutils` advisories above, until 2027-03-23.** The weekly scan does not read `scripts/lib/npm-audit-exceptions.json`, so the same six are listed in `Tasks/Markdown2Html/Markdown2HtmlV1/osv-scanner.toml` and `Tasks/PublishKbArticle/PublishKbArticleV1/osv-scanner.toml`, with the same expiry date. Each file filters only the lockfile beside it, and neither ships in the extension. Remove them together with the audit exceptions. Every other lockfile is scanned unfiltered: the root `osv-scanner.toml`, which held only the `glob` entry above, was deleted on 2026-12-23.
 
 How the advisories the scan has reported before were disposed of:
 
