@@ -82,6 +82,10 @@ const SECURITY_TIER = new Set([
     // layer before diagnostic text becomes a build-visible (not secret-masked)
     // attachment; belongs in the same tier as redact.js it sits beside.
     'Tasks/TerraformTask/TerraformTaskV5/src/results/secret-scrub.js',
+    // Decides whether a plan, state or output document may be printed or left on
+    // disk without a warning. A place it does not read is a value nobody is told
+    // about.
+    'Tasks/TerraformTask/TerraformTaskV5/src/results/sensitive-scan.js',
     // SSRF/token-exfiltration guard for the host the ADO OIDC bearer JWT is
     // exchanged with for an OCI UPST.
     'Tasks/TerraformTask/TerraformTaskV5/src/oci-token-exchange.js',
