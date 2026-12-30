@@ -4,6 +4,21 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.23.2](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.23.1...v1.23.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* fail policy and drift checks that evaluated nothing ([#1403](https://github.com/sethbacon/azure-pipelines-terraform/issues/1403)) ([a21b1fc](https://github.com/sethbacon/azure-pipelines-terraform/commit/a21b1fc6bcf347257b1c95d5f91973fee125388a))
+* find CSS comments as a browser does before checking author styles ([#1405](https://github.com/sethbacon/azure-pipelines-terraform/issues/1405)) ([5f1ecbd](https://github.com/sethbacon/azure-pipelines-terraform/commit/5f1ecbde68868d80fbf88ba4511bed4617f65f03))
+* keep secret values out of summaries, the log and readable plan files ([#1409](https://github.com/sethbacon/azure-pipelines-terraform/issues/1409)) ([472670c](https://github.com/sethbacon/azure-pipelines-terraform/commit/472670c05be1f2b5cc37756533fd46b5db2ecc38))
+* let Terraform stop cleanly when a run is cancelled ([#1406](https://github.com/sethbacon/azure-pipelines-terraform/issues/1406)) ([2d84a34](https://github.com/sethbacon/azure-pipelines-terraform/commit/2d84a34f343ddf9b57858036913fb71440025a8f))
+* run state, workspace and multi-word custom commands ([#1408](https://github.com/sethbacon/azure-pipelines-terraform/issues/1408)) ([fb6b253](https://github.com/sethbacon/azure-pipelines-terraform/commit/fb6b253605168b495315fda7ce02ebfc2e0acaf0))
+* **security:** check every part of show JSON output for sensitive values ([#1398](https://github.com/sethbacon/azure-pipelines-terraform/issues/1398)) ([1b38dbd](https://github.com/sethbacon/azure-pipelines-terraform/commit/1b38dbde54814a24b2ff74a8697c67a202f907c0))
+* **security:** filter agent commands from all Terraform output the task prints ([#1399](https://github.com/sethbacon/azure-pipelines-terraform/issues/1399)) ([eba412c](https://github.com/sethbacon/azure-pipelines-terraform/commit/eba412cfa2f000da37adb4207b0220bde95eabb1))
+* use the cloud identity that the step names ([#1407](https://github.com/sethbacon/azure-pipelines-terraform/issues/1407)) ([09b5ca4](https://github.com/sethbacon/azure-pipelines-terraform/commit/09b5ca42b049383881c6edd289208df69044a069))
+* verify a cached tool again when the job requires more than the cache recorded ([#1404](https://github.com/sethbacon/azure-pipelines-terraform/issues/1404)) ([544df58](https://github.com/sethbacon/azure-pipelines-terraform/commit/544df5876c54abf002f686e3318a0037df842599))
+
 ## [1.23.1](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.23.0...v1.23.1) (2026-12-28)
 
 
