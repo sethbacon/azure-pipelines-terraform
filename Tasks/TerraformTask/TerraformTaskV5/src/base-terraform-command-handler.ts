@@ -486,21 +486,6 @@ export abstract class BaseTerraformCommandHandler {
         return result!;
     }
 
-    /**
-     * Registers a `show`/`custom` output file that holds sensitive values for
-     * scrub+delete when the step ends, mirroring output()'s #650 handling.
-     * `cleanupShowFileIfSensitive` (default true) is the opt-out for a file that a
-     * later step in the SAME job still has to read; it is then removed only on a
-     * cancellation, where no legitimate reader remains.
-     */
-    private cleanUpSensitiveFile(filePath: string): void {
-        if (tasks.getBoolInput('cleanupShowFileIfSensitive', false)) {
-            this.tempFileManager.track(filePath);
-        } else {
-            this.tempFileManager.trackEmergencyOnly(filePath);
-        }
-    }
-
     public async show(): Promise<number> {
         const outputTo = tasks.getInput("outputTo");
         const outputFormat = tasks.getInput("outputFormat");
@@ -580,10 +565,18 @@ export abstract class BaseTerraformCommandHandler {
                 // #802: a `show -json` file lands at the operator-chosen `filename`
                 // (by default inside the working directory, unlike output()'s
                 // Agent.TempDirectory temp file), so a "publish the working directory"
-                // artifact step could sweep up its cleartext sensitive values. A
-                // document that could not be checked is handled like a sensitive one.
+                // artifact step could sweep up its cleartext sensitive values. Mirror
+                // output()'s #650 handling: scrub and delete it when the step ends,
+                // unless the operator opts out (cleanupShowFileIfSensitive, default
+                // true) because a later step in the SAME job still has to read it; it
+                // is then removed only on a cancellation. A document that could not be
+                // checked is handled like a sensitive one.
                 if (check !== 'clean') {
-                    this.cleanUpSensitiveFile(showFilePath);
+                    if (tasks.getBoolInput('cleanupShowFileIfSensitive', false)) {
+                        this.tempFileManager.track(showFilePath);
+                    } else {
+                        this.tempFileManager.trackEmergencyOnly(showFilePath);
+                    }
                 }
             }
 
@@ -1026,9 +1019,10 @@ export abstract class BaseTerraformCommandHandler {
                 // sensitive values (unless opted out), otherwise only on a cancellation.
                 // A document that could not be checked is kept, with a warning: plenty
                 // of `-json` commands print something that is not a plan or a state.
-                if (commandOptionsContainsJsonFlag(commandOptions) &&
-                    this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, customFilePath, false) === 'sensitive') {
-                    this.cleanUpSensitiveFile(customFilePath);
+                const hasSensitive = commandOptionsContainsJsonFlag(commandOptions) &&
+                    this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, customFilePath, false) === 'sensitive';
+                if (hasSensitive && tasks.getBoolInput('cleanupShowFileIfSensitive', false)) {
+                    this.tempFileManager.track(customFilePath);
                 } else {
                     this.tempFileManager.trackEmergencyOnly(customFilePath);
                 }
