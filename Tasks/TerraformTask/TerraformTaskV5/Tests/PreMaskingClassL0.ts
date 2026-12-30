@@ -294,7 +294,7 @@ describe('Pre-mask defect class — credential emitted before it was registered 
             // config that names it. Selected by NAME rather than index so this
             // stays honest if the write order ever changes.
             assert.strictEqual(tempFiles.length, 2, 'tracked: the OCI key and the config that names it');
-            const keyPath = tempFiles.find((p) => !p.includes('oci-apikey-config'))!;
+            const keyPath = tempFiles.find((p) => !p.endsWith(path.join('.oci', 'config')))!;
             const onDisk = fs.readFileSync(keyPath, 'utf8');
             const onDiskBody = onDisk.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('-----'));
             assert.ok(onDiskBody.length > 0, 'sanity: the normalized PEM has body lines');

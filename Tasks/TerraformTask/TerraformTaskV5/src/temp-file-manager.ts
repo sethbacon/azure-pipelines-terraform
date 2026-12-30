@@ -1,7 +1,17 @@
 import fs = require('fs');
+import path = require('path');
 import tasks = require('azure-pipelines-task-lib/task');
 import { SecureFileLoader } from './secure-file-loader';
 import { scrubFile } from '@4cloudguru/pipeline-task-ado';
+
+/** The files below a directory. readdir's own `recursive` also descends into links, whose targets are not ours to scrub. */
+function listFiles(dirPath: string): string[] {
+  return fs.readdirSync(dirPath, { withFileTypes: true }).flatMap(entry => {
+    const entryPath = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) return listFiles(entryPath);
+    return entry.isFile() ? [entryPath] : [];
+  });
+}
 
 /**
  * Owns the temp-file lifecycle for a command handler: what is tracked, what is
@@ -25,6 +35,7 @@ export class TempFileManager {
   // (zero-overwrite) before the securefiles-common helper unlinks it (#662).
   private secureFilePath: string | null = null;
   private tempDirs: string[] = [];
+  private tempTrees: string[] = [];
 
   /** Tracks a path for scrub+delete on normal completion and on cancellation. */
   public track(filePath: string): void {
@@ -39,6 +50,14 @@ export class TempFileManager {
    */
   public trackDirectory(dirPath: string): void {
     this.tempDirs.push(dirPath);
+  }
+
+  /**
+   * Tracks a directory that another program fills, such as the profile of the az command
+   * line. Everything in it is scrubbed and deleted, so it must be one that the task created.
+   */
+  public trackTree(dirPath: string): void {
+    this.tempTrees.push(dirPath);
   }
 
   /**
@@ -134,6 +153,16 @@ export class TempFileManager {
   }
 
   private removeDirectories(): void {
+    for (const dirPath of this.tempTrees) {
+      try {
+        if (!fs.existsSync(dirPath)) continue;
+        this.scrubAndUnlink(listFiles(dirPath));
+        fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 3 });
+      } catch (err) {
+        tasks.warning(`Failed to remove temp directory ${dirPath}: ${err}`);
+      }
+    }
+    this.tempTrees = [];
     for (const dirPath of [...this.tempDirs].reverse()) {
       try {
         if (fs.existsSync(dirPath)) {

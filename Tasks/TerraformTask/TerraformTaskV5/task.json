@@ -29,6 +29,8 @@
                 "destroyChangesPresent",
                 "showFilePath",
                 "customFilePath",
+                "policyResult",
+                "policyViolationCount",
                 "stateFilePath"
             ]
         }
@@ -578,7 +580,7 @@
             "type": "boolean",
             "defaultValue": "false",
             "label": "Run az login",
-            "helpMarkDown": "Run 'az login' using the provider service connection credentials before executing the terraform command. Enables Azure CLI authentication for local-exec provisioners, external data sources, and modules that use CLI-based auth (e.g. azapi). Requires the Azure CLI to be installed on the agent. Security note: for WorkloadIdentityFederation/ServicePrincipal connections, the federated token or client secret is passed as an 'az login' command-line argument (an inherent az CLI limitation, not specific to this task), briefly visible to other processes on a shared self-hosted agent via the process list. ManagedServiceIdentity connections are unaffected.",
+            "helpMarkDown": "Run 'az login' using the provider service connection credentials before executing the terraform command. Enables Azure CLI authentication for local-exec provisioners, external data sources, and modules that use CLI-based auth (e.g. azapi). Requires the Azure CLI to be installed on the agent. The login is kept in a profile directory of its own, which is deleted when the step ends: later steps are not logged in, and an existing login of the agent user is not changed. Security note: for WorkloadIdentityFederation/ServicePrincipal connections, the federated token or client secret is passed as an 'az login' command-line argument (an inherent az CLI limitation, not specific to this task), briefly visible to other processes on a shared self-hosted agent via the process list. ManagedServiceIdentity connections are unaffected.",
             "groupName": "providerAzureRm"
         },
         {
@@ -1420,6 +1422,10 @@
         "ShowUncheckedOutputStrictFailure": "%s could not be checked for sensitive outputs, because it is not JSON that this task can read as a plan or a state, and 'failOnSensitiveOutputs' is enabled; the file will be deleted at the end of this step. Disable 'failOnSensitiveOutputs' to downgrade this to a warning.",
         "ShowUncheckedOutputConsoleStrictFailure": "The captured 'terraform show -json' output could not be checked for sensitive outputs, because it is not JSON that this task can read as a plan or a state, and 'failOnSensitiveOutputs' is enabled; failing before the output is echoed to the console. Disable 'failOnSensitiveOutputs' to downgrade this to a warning.",
         "TerraformLoggingCommandsAllowed": "allowTerraformLoggingCommands is true: logging commands that terraform, its providers or its provisioners print reach the agent unfiltered, so any value that appears in terraform's output can set pipeline variables or change this task's result.",
+        "WaitingForCommandAfterCancel": "The step was cancelled. Waiting for the running command to stop, so that it can save the state and release the state lock.",
+        "CommandStillRunningAfterCancel": "The command had not stopped when the agent ended the grace period, so its state lock may remain. To allow more time, set the pipeline variable PROCESS_SIGINT_TIMEOUT (milliseconds).",
+        "CommandNotStartedAfterCancel": "The step was cancelled, so no further command is started.",
+        "BackendUsesProviderIdentity": "'%s' names the provider's service connection, but '%s' is not WorkloadIdentityFederation while '%s' is. The state is read and written with the provider's identity. If that is intended, remove the backend connection from this step; if not, set the backend's authentication scheme and identity inputs.",
         "PlanFileNotFound": "Could not restrict access to the saved plan file: nothing exists at '%s'. A plan file in another place keeps the agent's default permissions, and it holds variables, sensitive values and the backend configuration in clear text.",
         "PlanFileNotRestricted": "Could not restrict access to the saved plan file '%s', which holds variables, sensitive values and the backend configuration in clear text: %s",
         "StatePulledToConsole": "'statePullToConsole' is set: the complete state, with every sensitive value in clear text, is written to the log, where everyone who can read this pipeline run can read it.",

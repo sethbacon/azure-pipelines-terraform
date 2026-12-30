@@ -96,6 +96,46 @@ Terraform, set `allowTerraformLoggingCommands: true` on `PipelineTerraformTask@5
 prints Terraform's output unfiltered and warns on every run. The other tasks have no
 such option.
 
+### The secure var file download verifies certificates behind a proxy too
+
+**Symptom:** On a self-hosted agent with a proxy, a step with `secureVarsFile` fails with
+`self-signed certificate in certificate chain` or `unable to get local issuer certificate`.
+
+**Cause:** On an agent with a proxy, the download from Azure DevOps used to accept any certificate,
+so anybody between the agent and Azure DevOps could have read the job's access token and the file. It
+is now verified as on every other agent. A proxy that inspects TLS traffic presents certificates of
+its own authority, which the agent has to trust.
+
+**Fix:** Set the environment variable `NODE_EXTRA_CA_CERTS` to the path of the authority's
+certificate (PEM) for the agent process, for example in the agent's `.env` file, and restart the
+agent. An agent that was configured with `--sslcacert` or `--sslskipcertvalidation` keeps that
+setting.
+
+### A login by `runAzLogin` no longer lasts beyond its step
+
+**Symptom:** A later `az` command fails with `Please run 'az login' to setup account`, where it used to
+work after a `PipelineTerraformTask@5` step with `runAzLogin: true`.
+
+**Cause:** The Azure CLI stores the client secret or token of a login on disk, by default in the
+agent user's `~/.azure`, where every later job on a self-hosted agent could use it. The step now uses a
+profile directory of its own and deletes it at the end. The agent user's own settings, cloud
+selection and extensions still apply, and an existing login is no longer replaced.
+
+**Fix:** Run the later commands in an `AzureCLI@2` task with the service connection.
+
+### "names a different identity than": one AWS service connection with two roles
+
+**Symptom:** `Refusing to run 'plan': 'backendAWSRoleArn' names a different identity than 'awsRoleArn'`.
+
+**Cause:** The step gives the state backend another role than the provider, on the same service
+connection. Terraform can use only one of them, and the task used to read and write the state with the
+provider's role without saying so.
+
+**Fix:** To keep that behaviour, leave `backendServiceAWS` out of the step. To give the backend its
+own role, see [separate backend and provider service
+connections](yaml-examples.md#separate-backend-and-provider-service-connections-same-cloud). For
+Google Cloud the step now uses the service account that the backend inputs name.
+
 ### `state pull` no longer prints the state, and saved plan files are private
 
 **Symptom:** A `state` step with `stateSubCommand: 'pull'` shows no state in its log. Or a process that
@@ -113,6 +153,12 @@ reads the plan file as the agent's user, or give it access in a step of your own
 what the file holds.
 
 ---
+
+### Installers verify each cached version again once
+
+Applies to `PipelineTerraformInstaller`, `PipelinePolicyAgentInstaller` and `PipelineTerraformDocsInstaller` on agents that keep their tool cache. The cache now records how a version was verified, and a version cached by 1.23.1 or earlier has no such record. The first job that uses it downloads the release again and compares the two. Later jobs use the cache as before.
+
+If the agent cannot reach the source, the job uses the cached version with a warning, or fails if `requireOnlineReverification` or `forceOnlineReverification` is set. To end the warning, let one job reach the source, for example with `downloadSource: mirror`. If the source does not publish the signature that the job requires, the job fails: set `requireGpgSignature` or `requireCosignVerification` to `false` only if you accept that.
 
 ## Authentication Errors
 
@@ -200,6 +246,15 @@ outlive it.
 ### "Error acquiring the state lock"
 
 **Cause:** Another Terraform process holds the state lock. This often happens when a previous pipeline run was cancelled or failed without releasing the lock.
+
+When a run is cancelled, `PipelineTerraformTask@5` interrupts Terraform, as Ctrl+C does, and waits until it has saved the state and released the lock. The agent allows 7.5 seconds for this by default; after that the task deletes the credential files, and the agent ends all processes. If a run can need longer, for example because a provider has to finish a request first, raise the pipeline variable `PROCESS_SIGINT_TIMEOUT`, and `cancelTimeoutInMinutes` of the job if it is not more than that:
+
+```yaml
+variables:
+  PROCESS_SIGINT_TIMEOUT: 120000 # milliseconds
+```
+
+The task itself waits for four minutes at most.
 
 **Fix:**
 
@@ -436,6 +491,22 @@ too old to load), and give the agent registry access or a provider mirror
   document), not from a wrapper object.
 - For a boolean `allow`-style rule, set `failMode: defined` instead of the
   default `nonEmpty`.
+
+### OPA: "OPA evaluated no input, so no policy was checked"
+
+`opa exec` chooses how to read an input by its file extension: `.json`, `.yaml` or
+`.yml`, in lower case. It skips any other file, reports nothing and exits 0. The
+task fails the step in that case, because no policy looked at the plan. Save the
+plan JSON under a name that ends in `.json`, for example with
+`terraform show -json tfplan > plan.json`, and pass that file as `inputFile`.
+
+### Drift report: "is valid JSON but not a Terraform plan, so drift was not checked"
+
+`planJsonFile` holds JSON without the parts of a plan. The usual cause is
+`terraform show -json` without a plan file: it prints the current state. Name the
+saved plan in the command, as in `terraform show -json tfplan`, or use the `show`
+command of `PipelineTerraformTask@5` on the plan file. If drift is reported to a
+callback, it has received the report marked `unparseable`.
 
 ### OPA: "Failed to parse 'opa exec' output as JSON"
 

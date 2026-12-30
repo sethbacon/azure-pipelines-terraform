@@ -35,7 +35,7 @@ tr.registerMock('fs', {
   existsSync: (p: string) => p.includes('.installer-verified.sha256'), // marker EXISTS
   readFileSync: (p: string, _enc?: string) => {
     if (p.includes('.installer-verified.sha256')) {
-      return EXE_HASH; // and MATCHES the cached executable's content below
+      return `${EXE_HASH}\n${JSON.stringify({ source: 'upstream', signatureRequired: true, signed: true })}`; // and MATCHES the cached executable's content below
     }
     if (p.includes('terraform-docs-reverify')) {
       return Buffer.from('fresh-archive-content');

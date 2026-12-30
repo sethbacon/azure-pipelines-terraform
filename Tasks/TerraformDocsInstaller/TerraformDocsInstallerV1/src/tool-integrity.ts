@@ -49,10 +49,53 @@ const OLD_MARKER_PATTERN = /^\.installer-verified\.sha256(\..+\.tmp)?$/;
 // TermsOfEvaluation.txt with Sentinel and the Terraform Policy tools.
 const LICENCE_FILE_PATTERN = /^(licen[cs]e|eula|termsofevaluation)(\.(txt|md))?$/i;
 
-// A marker's content must be exactly one 64-character SHA256 digest. Anything else --
-// empty, truncated, or non-hex -- means the marker is UNVERIFIABLE, not that the tool
-// was tampered with; see verifyCachedTool (#198).
-const CACHE_INTEGRITY_MARKER_PATTERN = /^[a-fA-F0-9]{64}$/;
+const SHA256_PATTERN = /^[a-fA-F0-9]{64}$/;
+
+/** What a job asks of a release before it uses it, and where it gets it. */
+export interface CacheRequirement {
+    /** The release's source, without credentials: `upstream`, `mirror:<url>`, `registry:<url> <mirror name>`. */
+    source: string;
+    /** A valid signature is required wherever the source offers one (requireGpgSignature, requireCosignVerification). */
+    signatureRequired: boolean;
+}
+
+/** How a cached release was verified: under which requirement, and with what result. */
+export interface CacheTrust extends CacheRequirement {
+    /** Its checksum was covered by a signature under a key or identity pinned in this task. */
+    signed: boolean;
+}
+
+/**
+ * A signature is by the publisher, so it counts for every job. A checksum only says that
+ * the source served what it meant to serve: it counts for a job that uses the same source
+ * and does not ask for more than the job that recorded it.
+ */
+function satisfies(recorded: CacheTrust, wanted: CacheRequirement): boolean {
+    return recorded.signed
+        || (recorded.source === wanted.source && (recorded.signatureRequired || !wanted.signatureRequired));
+}
+
+/**
+ * Reads the second line of a marker, which says how the tool was verified. The first line
+ * is the executable's digest. Versions up to 1.23.1 wrote only that, for a signed release
+ * and for one with a matching checksum alike.
+ */
+function parseTrust(line: string | undefined): CacheTrust | undefined {
+    let trust: Partial<CacheTrust> | null;
+    try { trust = JSON.parse(line ?? ''); } catch { return undefined; }
+    if (typeof trust?.signed !== 'boolean' || typeof trust.signatureRequired !== 'boolean' || typeof trust.source !== 'string') return undefined;
+    return { signed: trust.signed, signatureRequired: trust.signatureRequired, source: trust.source };
+}
+
+/** Whether the marker, if there is one, records a signature for an executable with this digest. */
+function recordsSignature(markerPath: string, sha256: string): boolean {
+    try {
+        const [digest, line] = fs.readFileSync(markerPath, 'utf8').trim().split('\n');
+        return digest === sha256 && parseTrust(line)?.signed === true;
+    } catch {
+        return false;
+    }
+}
 
 export function getPlatformString(): string {
     switch (os.type()) {
@@ -105,12 +148,12 @@ export function removeOtherFiles(toolDir: string, exeName: string): string[] {
  * Records that the cached executable matched a freshly verified release. That says
  * nothing about the other files in the directory, so those are deleted first.
  */
-export async function admitReverifiedTool(toolDir: string, exePath: string, toolLabel: string): Promise<void> {
+export async function admitReverifiedTool(toolDir: string, exePath: string, toolLabel: string, trust: CacheTrust): Promise<void> {
     const removed = removeOtherFiles(toolDir, path.basename(exePath)).filter(name => !OLD_MARKER_PATTERN.test(name));
     if (removed.length > 0) {
         tasks.warning(tasks.loc("CachedToolOtherFilesRemoved", toolLabel, removed.map(name => JSON.stringify(name)).join(', ')));
     }
-    await writeCacheIntegrityMarker(toolDir, exePath);
+    await writeCacheIntegrityMarker(toolDir, exePath, trust);
 }
 
 /**
@@ -123,13 +166,15 @@ export function removeCacheIntegrityMarker(toolDir: string): void {
 
 /**
  * Writes a local integrity marker recording the SHA256 of the just-verified,
- * just-cached executable, so a later job's cache hit for the same tool/version can
- * re-verify it (see verifyCachedTool) without re-downloading anything. Best-effort:
+ * just-cached executable and how it was verified, so a later job's cache hit for the
+ * same tool/version can re-verify it (see verifyCachedTool) without re-downloading
+ * anything. A marker that records a signature for these same bytes is kept when `trust`
+ * has none: replacing it would make the next job that requires one download again. Best-effort:
  * a write failure must never fail an install that has already been verified — it
  * only means a future cache hit for this tool degrades to the pre-existing
  * trust-the-cache behavior.
  */
-export async function writeCacheIntegrityMarker(toolDir: string, exePath: string): Promise<void> {
+export async function writeCacheIntegrityMarker(toolDir: string, exePath: string, trust: CacheTrust): Promise<void> {
     const markerPath = getMarkerPath(toolDir);
     // ATOMIC: write to a temp name in the SAME directory, then rename into place. A
     // plain writeFileSync interrupted mid-write -- agent disk full, job cancellation,
@@ -140,7 +185,9 @@ export async function writeCacheIntegrityMarker(toolDir: string, exePath: string
     // a reader only ever sees a complete digest or no marker at all.
     const tempPath = `${markerPath}.${crypto.randomUUID()}.tmp`;
     try {
-        fs.writeFileSync(tempPath, await hashFile(exePath), 'utf8');
+        const executableHash = await hashFile(exePath);
+        if (!trust.signed && recordsSignature(markerPath, executableHash)) return;
+        fs.writeFileSync(tempPath, [executableHash, JSON.stringify(trust)].join('\n'), 'utf8');
         fs.renameSync(tempPath, markerPath);
     } catch (err) {
         tasks.debug(`Could not write cache integrity marker for ${toolDir}: ${err instanceof Error ? err.message : err}`);
@@ -158,15 +205,18 @@ export async function writeCacheIntegrityMarker(toolDir: string, exePath: string
  *   verification was disabled): returns false — the caller escalates to a remote
  *   re-verification against a freshly downloaded release (see
  *   reverifyUnmarkedCacheEntry), closing the cross-job trust-on-first-use gap.
- * - Marker present but MALFORMED — empty, truncated, or not 64 hex characters, i.e.
- *   an interrupted write (#198): returns false, exactly like a missing marker. An
+ * - Marker present but MALFORMED — empty, truncated, or not starting with 64 hex
+ *   characters, i.e. an interrupted write (#198): returns false, exactly like a missing marker. An
  *   unverifiable record is not evidence of tampering; feeding the fragment to the
  *   comparison would fail every subsequent install of that version with a
  *   tampering-shaped error and send an operator down a security-incident path for
  *   what is a torn file. The marker is NOT healed here — healing happens only after
  *   the escalated re-verification actually proves the cached executable.
  * - Marker present and it matches the cached executable's current hash: passes
- *   silently, returns true.
+ *   silently, returns true, if what it records is enough for this job (satisfies).
+ *   Otherwise returns false, like a missing marker: a job that did not require a
+ *   signature, or used another source, must not decide for one that does. A marker
+ *   that records no more than the digest (1.23.1 or earlier) is never enough.
  * - Marker present, well-formed, and it does not match: the cached executable changed
  *   since it was verified (tampering or corruption on a shared agent) — fail closed.
  *
@@ -176,20 +226,26 @@ export async function writeCacheIntegrityMarker(toolDir: string, exePath: string
  * cross-job verification-policy mixing, not against an attacker who already has
  * write access to the agent's tool cache (who effectively owns the agent).
  */
-export async function verifyCachedTool(toolDir: string, exePath: string, toolLabel: string): Promise<boolean> {
+export async function verifyCachedTool(toolDir: string, exePath: string, toolLabel: string, wanted: CacheRequirement): Promise<boolean> {
     const markerPath = getMarkerPath(toolDir);
     if (!fs.existsSync(markerPath)) {
         tasks.debug(`Cache hit for ${toolLabel}: no stored integrity marker found (cached before this check existed, or without checksum verification).`);
         return false;
     }
-    const storedHash = fs.readFileSync(markerPath, 'utf8').trim().toLowerCase();
-    if (!CACHE_INTEGRITY_MARKER_PATTERN.test(storedHash)) {
-        tasks.debug(`Cache hit for ${toolLabel}: the stored integrity marker is not a 64-character SHA256 digest (${storedHash.length} character(s) recorded); treating the entry as unverifiable rather than tampered.`);
+    const recorded = fs.readFileSync(markerPath, 'utf8').trim();
+    const [digest, trustLine] = recorded.split('\n');
+    if (!SHA256_PATTERN.test(digest)) {
+        tasks.debug(`Cache hit for ${toolLabel}: the stored integrity marker does not start with a 64-character SHA256 digest (${recorded.length} character(s) recorded); treating the entry as unverifiable rather than tampered.`);
         return false;
     }
     const actualHash = (await hashFile(exePath)).toLowerCase();
-    if (actualHash !== storedHash) {
-        throw new Error(tasks.loc("CachedToolVerificationFailed", toolLabel, storedHash, actualHash));
+    if (actualHash !== recorded.slice(0, 64).toLowerCase()) {
+        throw new Error(tasks.loc("CachedToolVerificationFailed", toolLabel, digest, actualHash));
+    }
+    const trust = parseTrust(trustLine);
+    if (!trust || !satisfies(trust, wanted)) {
+        tasks.debug(`Cache hit for ${toolLabel}: the stored integrity marker matches, but does not show the verification this job requires.`);
+        return false;
     }
     tasks.debug(`Cache hit for ${toolLabel}: integrity marker verified (${actualHash}).`);
     return true;

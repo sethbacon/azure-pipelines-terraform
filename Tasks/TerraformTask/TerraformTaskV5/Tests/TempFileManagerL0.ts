@@ -152,6 +152,54 @@ describe('TempFileManager (#878)', function () {
     assert.strictEqual(fs.existsSync(survivor), false, 'one failure must not abort cleanup of the remaining files');
   });
 
+  it('a tracked tree goes with everything in it, scrubbed first, and links are not followed', () => {
+    const m = new TempFileManager();
+    const outside = writeFile('outside.txt');
+    const tree = path.join(scratch, 'tree');
+    fs.mkdirSync(path.join(tree, 'a', 'b'), { recursive: true });
+    fs.writeFileSync(path.join(tree, 'a', 'b', 'secret'), 'secret');
+    if (process.platform !== 'win32') {
+      fs.symlinkSync(outside, path.join(tree, 'link'));
+      fs.symlinkSync(scratch, path.join(tree, 'a', 'dirlink'));
+    }
+    const scrubbed: string[] = [];
+    const secureTemp = require('@4cloudguru/pipeline-task-ado');
+    const origScrub = secureTemp.scrubFile;
+    secureTemp.scrubFile = (p: string) => { scrubbed.push(p); origScrub(p); };
+    try {
+      m.trackTree(tree);
+      m.trackTree(path.join(tree, 'never-created'));
+      m.cleanup();
+    } finally {
+      secureTemp.scrubFile = origScrub;
+    }
+    assert.deepStrictEqual(scrubbed, [path.join(tree, 'a', 'b', 'secret')]);
+    assert.strictEqual(fs.existsSync(tree), false);
+    assert.strictEqual(fs.readFileSync(outside, 'utf8'), 'secret-content', 'a file outside the tree must stay as it is');
+    assert.deepStrictEqual(warnings, []);
+
+    fs.mkdirSync(tree);
+    m.cleanup();
+    assert.strictEqual(fs.existsSync(tree), true, 'a finished cleanup must forget the tree');
+    fs.rmdirSync(tree);
+  });
+
+  it('a tree that cannot be removed is reported, and the others still go', () => {
+    const m = new TempFileManager();
+    const trees = ['t1', 't2'].map(name => path.join(scratch, name));
+    for (const tree of trees) fs.mkdirSync(tree);
+    const origRm = fs.rmSync;
+    (fs as unknown as { rmSync: unknown }).rmSync = (p: string, o: fs.RmOptions) => { if (p === trees[0]) throw new Error('busy'); origRm(p, o); };
+    try {
+      trees.forEach(tree => m.trackTree(tree));
+      m.emergencyCleanup();
+    } finally {
+      (fs as unknown as { rmSync: unknown }).rmSync = origRm;
+    }
+    assert.deepStrictEqual(trees.map(tree => fs.existsSync(tree)), [true, false]);
+    assert.ok(warnings.some(w => /Failed to remove temp directory .*busy/.test(w)));
+  });
+
   it('hands out copies, so an observer cannot register a file by mutating the view', () => {
     const m = new TempFileManager();
     m.track('/tmp/one');

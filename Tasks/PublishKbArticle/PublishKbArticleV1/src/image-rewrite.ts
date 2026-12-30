@@ -9,6 +9,7 @@
 import * as path from 'path';
 import tasks = require('azure-pipelines-task-lib/task');
 import { isWithinWorkingDirectory } from './path-containment';
+import { toSingleLogLine } from './log-markers';
 
 export interface LocalImageRef {
     /** The original src string as it appears in the HTML. */
@@ -31,7 +32,7 @@ function isExternalSrc(src: string): boolean {
 export function extractLocalImageRefs(
     html: string,
     imageBaseDir: string,
-    log: (msg: string) => void = console.log,
+    log: (msg: string) => void = (msg) => console.log(toSingleLogLine(msg)),
 ): LocalImageRef[] {
     const refs = new Map<string, LocalImageRef>();
     const base = path.resolve(imageBaseDir);

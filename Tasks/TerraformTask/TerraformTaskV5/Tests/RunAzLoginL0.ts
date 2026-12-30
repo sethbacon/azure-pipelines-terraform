@@ -1,4 +1,8 @@
 import * as assert from 'assert';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
 import tasks = require('azure-pipelines-task-lib/task');
 import { TerraformCommandHandlerAzureRM, AZ_LOGIN_TIMEOUT_MS } from '../src/azure-terraform-command-handler';
 import { CommandExecutor } from '../src/command-executor';
@@ -152,6 +156,88 @@ describe('runAzLogin — opt-in az login gate, argv shape & secret masking (#635
 
         assert.strictEqual(createdTools.length, 2, 'login + account set');
         assert.deepStrictEqual(createdTools[1].args, ['account', 'set', '--subscription', 'sub-999']);
+    });
+
+    /* --- the profile az keeps the login in (#1382) --- */
+
+    describe('az profile', () => {
+        let userProfile: string;
+        let warnings: string[];
+        const names = ['AZURE_CONFIG_DIR', 'AZURE_EXTENSION_DIR'];
+        const before = names.map(name => process.env[name]);
+
+        beforeEach(() => {
+            userProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'az-user-profile-'));
+            warnings = [];
+            t.warning = (m: string) => { warnings.push(m); };
+            process.env.AZURE_CONFIG_DIR = userProfile;
+            delete process.env.AZURE_EXTENSION_DIR;
+        });
+        afterEach(() => {
+            EnvironmentVariableHelper.clearTrackedVariables();
+            names.forEach((name, i) => { if (before[i] === undefined) delete process.env[name]; else process.env[name] = before[i]; });
+            fs.rmSync(userProfile, { recursive: true, force: true });
+        });
+
+        /** Logs in with an az that stores the secret the way the real one does. */
+        async function login(): Promise<{ handler: TerraformCommandHandlerAzureRM; profile: string }> {
+            const tool = t.tool;
+            t.tool = (p: string) => {
+                const runner = tool(p);
+                const execAsync = runner.execAsync;
+                runner.execAsync = async (options: unknown) => {
+                    const profile = process.env.AZURE_CONFIG_DIR!;
+                    fs.mkdirSync(path.join(profile, 'logs'), { recursive: true });
+                    fs.writeFileSync(path.join(profile, 'service_principal_entries.json'), 'spn-secret-xyz');
+                    fs.writeFileSync(path.join(profile, 'logs', 'az.log'), 'log');
+                    return execAsync(options);
+                };
+                return runner;
+            };
+            const handler = new TerraformCommandHandlerAzureRM();
+            await (handler as any).runAzLogin('serviceprincipal', 'sc-1', 'sub-999');
+            return { handler, profile: process.env.AZURE_CONFIG_DIR! };
+        }
+
+        for (const [when, cleanup] of [['a normal step', 'cleanupTempFiles'], ['a cancellation', 'emergencyCleanupTempFiles']] as const) {
+            it(`the login goes to a directory of the step's own, deleted after ${when}`, async () => {
+                const { handler, profile } = await login();
+                assert.notStrictEqual(profile, userProfile);
+                assert.strictEqual(createdTools.length, 2, 'login and account set use the same profile');
+                assert.ok(fs.existsSync(path.join(profile, 'service_principal_entries.json')));
+                if (process.platform !== 'win32') assert.strictEqual(fs.statSync(profile).mode & 0o777, 0o700);
+                assert.deepStrictEqual(fs.readdirSync(userProfile), [], "the agent user's own profile must stay as it was");
+                assert.ok(warnings.some(w => /AZURE_CONFIG_DIR/.test(w)), 'who set AZURE_CONFIG_DIR must learn that this step does not use it');
+                handler[cleanup]();
+                assert.strictEqual(fs.existsSync(profile), false);
+            });
+        }
+
+        it("keeps the agent user's settings, clouds and extensions, but not their login", async () => {
+            fs.writeFileSync(path.join(userProfile, 'config'), '[cloud]\nname = AzureUSGovernment\n');
+            fs.writeFileSync(path.join(userProfile, 'clouds.config'), '[Private]\n');
+            fs.writeFileSync(path.join(userProfile, 'msal_token_cache.json'), 'token of somebody else');
+            fs.mkdirSync(path.join(userProfile, 'cliextensions'));
+            const { handler, profile } = await login();
+            assert.strictEqual(fs.readFileSync(path.join(profile, 'config'), 'utf8'), '[cloud]\nname = AzureUSGovernment\n');
+            assert.strictEqual(fs.readFileSync(path.join(profile, 'clouds.config'), 'utf8'), '[Private]\n');
+            assert.strictEqual(fs.existsSync(path.join(profile, 'msal_token_cache.json')), false);
+            assert.strictEqual(process.env.AZURE_EXTENSION_DIR, path.join(userProfile, 'cliextensions'));
+            handler.cleanupTempFiles();
+            assert.deepStrictEqual(fs.readdirSync(userProfile).sort(), ['cliextensions', 'clouds.config', 'config', 'msal_token_cache.json']);
+        });
+
+        it('keeps an extension directory that the agent sets, and needs none', async () => {
+            process.env.AZURE_EXTENSION_DIR = '/opt/az/azcliextensions';
+            fs.mkdirSync(path.join(userProfile, 'cliextensions'));
+            (await login()).handler.cleanupTempFiles();
+            assert.strictEqual(process.env.AZURE_EXTENSION_DIR, '/opt/az/azcliextensions');
+
+            delete process.env.AZURE_EXTENSION_DIR;
+            process.env.AZURE_CONFIG_DIR = path.join(userProfile, 'missing');
+            (await login()).handler.cleanupTempFiles();
+            assert.strictEqual(process.env.AZURE_EXTENSION_DIR, undefined);
+        });
     });
 
     it('throws when az login exits non-zero', async () => {

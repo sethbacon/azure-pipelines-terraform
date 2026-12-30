@@ -33,6 +33,7 @@ import './TocInjectionEscapingL0';
 import './DangerousTagsRemovalL0';
 import './DataImageSvgXmlStrippingL0';
 import './CssEscapeBypassL0';
+import './CssTokenizerL0';
 import './AllowlistSanitizerL0';
 import './NestingDepthL0';
 import './MetaRefreshExternalOriginL0';
