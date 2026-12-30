@@ -19,10 +19,10 @@ import {
 } from './credential-guards';
 
 /**
- * OCI SDK configuration the oci provider honours ahead of, or instead of, the
- * TF_VAR_ and OCI_CLI_ values this handler injects. Cleared so an inherited
- * config file or profile on a self-hosted agent cannot redirect the run to a
- * different tenancy/user (#187).
+ * The configuration of the `oci` command line, for local-exec provisioners and
+ * external data sources that call it. Terraform's oci provider reads none of these
+ * names (#1380). Cleared so an inherited config file or profile on a self-hosted agent
+ * cannot send those calls to a different tenancy/user (#187).
  */
 const OCI_COMPETING_CREDENTIAL_ENV = [
     'OCI_CLI_CONFIG_FILE',
@@ -49,6 +49,16 @@ const OCI_API_KEY_TF_VAR_ENV = [
     'TF_VAR_fingerprint',
     'TF_VAR_private_key_path',
 ];
+
+/**
+ * An inline private key, which the oci provider uses before the key file this handler
+ * gives it (#1381). It reads every setting from `TF_VAR_<name>` first and from
+ * `OCI_<NAME>` second (provider 9.12.1), so what the handler sets as TF_VAR_* already
+ * wins over an inherited OCI_*, and only this one has to be cleared. The OCI_* names are
+ * otherwise left alone: on Windows, OCI_AUTH and the OCI_auth of the state backend are
+ * one variable. A key password selects no identity and may belong to the connection's key.
+ */
+const OCI_PROVIDER_INLINE_KEY_ENV = ['TF_VAR_private_key', 'OCI_PRIVATE_KEY'];
 
 /**
  * Every variable Terraform's native `oci` state backend reads an identity from:
@@ -82,12 +92,23 @@ interface OciWifInputs {
 
 /** A minted WIF session: what a security-token profile names. */
 interface OciWifSession {
-    sessionId: string;
     tenancyOcid: string;
     region: string;
     privateKeyPath: string;
     upstPath: string;
     fingerprint: string;
+}
+
+/** The API-key profile of a service connection. */
+function apiKeyConfig(tenancy: string, user: string, region: string, fingerprint: string, keyFilePath: string): string {
+    return [
+        '[DEFAULT]',
+        `tenancy=${tenancy}`,
+        `user=${user}`,
+        `region=${region}`,
+        `fingerprint=${fingerprint}`,
+        `key_file=${keyFilePath}`,
+    ].join('\n') + '\n';
 }
 
 /** The `[DEFAULT]` security-token profile both the provider and the backend read. */
@@ -437,7 +458,7 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
      * Uses the backend inputs when the step names backendServiceOCI. A same-cloud
      * step that names none falls back to the provider's identity, which then reads
      * state as it does for s3 and gcs. The provider pass cannot do that itself:
-     * the backend ignores the OCI_CLI_* variables its WIF branch sets (#1304).
+     * the backend reads none of the variables its WIF branch sets (#1304).
      * Every other step must name the backend connection.
      */
     public async configureBackendCredentials(): Promise<void> {
@@ -468,14 +489,7 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
             const oidcToken = await generateIdToken(serviceName);
             EnvironmentVariableHelper.registerSecret(oidcToken);
             const session = await this.exchangeWifSession(oidcToken, wif);
-            const home = path.join(resolveWifTempDir(), `oci-backend-home-${uuidV4()}`);
-            const configDir = path.join(home, '.oci');
-            fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-            this.trackTempDirectory(home);
-            this.trackTempDirectory(configDir);
-            const configPath = path.join(configDir, 'config');
-            writeSecretFile(configPath, sessionConfig(session));
-            this.trackTempFile(configPath);
+            const { home } = this.writeProfile('oci-backend-home', sessionConfig(session));
 
             neutralizeEnvironmentVariables(OCI_BACKEND_CREDENTIAL_ENV, "OCI Object Storage backend (Workload Identity Federation)");
             EnvironmentVariableHelper.setEnvironmentVariable("OCI_auth", "SecurityToken");
@@ -500,6 +514,22 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
         EnvironmentVariableHelper.setEnvironmentVariable("OCI_fingerprint", fingerprint, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("OCI_private_key_path", privateKeyFilePath, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("OCI_region", region);
+    }
+
+    /**
+     * Writes an OCI profile to `<home>/.oci/config` in a directory of its own. The provider
+     * and the native backend take no path for that file, only another home.
+     */
+    private writeProfile(prefix: string, profile: string): { home: string; configPath: string } {
+        const home = path.join(resolveWifTempDir(), `${prefix}-${uuidV4()}`);
+        const configDir = path.join(home, '.oci');
+        fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+        this.trackTempDirectory(home);
+        this.trackTempDirectory(configDir);
+        const configPath = path.join(configDir, 'config');
+        writeSecretFile(configPath, profile);
+        this.trackTempFile(configPath);
+        return { home, configPath };
     }
 
     public async handleProvider(command: TerraformAuthorizationCommandInitializer): Promise<void> {
@@ -550,11 +580,26 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
                 const region = requireIdentityField(command.serviceProviderName, "region", { source: 'data', pattern: REGION_PATTERN, description: 'region identifier' });
                 const fingerprint = requireIdentityField(command.serviceProviderName, "fingerprint", { source: 'data', pattern: FINGERPRINT_PATTERN, description: 'key fingerprint' });
 
-                // TF_VAR_* alone is not authoritative (#1082): see writeApiKeyConfigFile.
-                const apiKeyConfigPath = this.writeApiKeyConfigFile(tenancy, user, region, fingerprint, privateKeyFilePath);
+                // For the oci command line (#1082). The provider takes the key from the TF_VAR_*
+                // values, which it reads whether or not the configuration declares them.
+                const { home, configPath } = this.writeProfile('oci-provider-home', apiKeyConfig(tenancy, user, region, fingerprint, privateKeyFilePath));
 
                 neutralizeEnvironmentVariables(OCI_COMPETING_CREDENTIAL_ENV, "OCI API key");
-                EnvironmentVariableHelper.setEnvironmentVariable("OCI_CLI_CONFIG_FILE", apiKeyConfigPath, false, true);
+                neutralizeEnvironmentVariables(OCI_PROVIDER_INLINE_KEY_ENV, "OCI API key");
+                // ApiKey is the provider's default. Set only against an inherited value
+                // that asks for another kind of identity, because TF_VAR_auth also reaches
+                // a configuration's own variable of that name.
+                if (process.env.TF_VAR_auth || process.env.OCI_AUTH) {
+                    EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_auth", "ApiKey");
+                }
+                // The provider fails on a profile name that its config file does not have,
+                // even with a complete key. Without a name it needs no file, and another
+                // provider alias may use the agent user's own.
+                if (process.env.TF_VAR_config_file_profile || process.env.OCI_CONFIG_FILE_PROFILE) {
+                    EnvironmentVariableHelper.setEnvironmentVariable("TF_HOME_OVERRIDE", home, false, true);
+                    EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_config_file_profile", "DEFAULT");
+                }
+                EnvironmentVariableHelper.setEnvironmentVariable("OCI_CLI_CONFIG_FILE", configPath, false, true);
                 EnvironmentVariableHelper.setEnvironmentVariable("OCI_CLI_PROFILE", "DEFAULT");
                 EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_tenancy_ocid", tenancy, false, true);
                 EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_user_ocid", user, false, true);
@@ -567,39 +612,6 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
                 throw new Error("An OCI service connection is required for this command. Set environmentServiceNameOCI.");
             }
         }
-    }
-
-    /**
-     * Writes the API-key credential as a synthetic OCI config file and returns its
-     * path, so the credential reaches the provider even when the configuration does
-     * not wire the TF_VAR_* values (#1082).
-     *
-     * TF_VAR_* alone is not authoritative: terraform silently ignores a TF_VAR_
-     * naming a variable the configuration never declared (measured on terraform
-     * 1.13.0 -- exit 0, no diagnostic). A provider block that does not reference
-     * these variables therefore receives nothing this task injected -- and since the
-     * same branch has just cleared every OCI_CLI_* name, the operator's own ambient
-     * configuration is gone too, leaving the provider to fall through to its default
-     * ~/.oci/config: a different tenancy on a self-hosted agent that carries one.
-     *
-     * The config file is consulted only where the provider block leaves a field
-     * unset, so a configuration that DOES wire the variables is unaffected. The WIF
-     * branch below has always worked this way; this branch was the weaker sibling.
-     */
-    private writeApiKeyConfigFile(
-        tenancy: string, user: string, region: string, fingerprint: string, keyFilePath: string,
-    ): string {
-        const configPath = path.join(resolveWifTempDir(), `oci-apikey-config-${uuidV4()}`);
-        writeSecretFile(configPath, [
-            '[DEFAULT]',
-            `tenancy=${tenancy}`,
-            `user=${user}`,
-            `region=${region}`,
-            `fingerprint=${fingerprint}`,
-            `key_file=${keyFilePath}`,
-        ].join('\n') + '\n');
-        this.trackTempFile(configPath);
-        return configPath;
     }
 
     private async handleProviderWIF(command: TerraformAuthorizationCommandInitializer): Promise<void> {
@@ -616,13 +628,15 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
 
         const session = await this.exchangeWifSession(oidcToken, wif);
 
-        const configPath = path.join(resolveWifTempDir(), `oci-wif-config-${session.sessionId}`);
-        writeSecretFile(configPath, sessionConfig(session));
-        this.trackTempFile(configPath);
+        const { home, configPath } = this.writeProfile('oci-provider-home', sessionConfig(session));
 
-        // 6. Set environment variables for the OCI Terraform provider
+        // 6. Set environment variables for the OCI Terraform provider and the oci command line
         neutralizeEnvironmentVariables(OCI_COMPETING_CREDENTIAL_ENV, "OCI Workload Identity Federation");
         neutralizeEnvironmentVariables(OCI_API_KEY_TF_VAR_ENV, "OCI Workload Identity Federation");
+        neutralizeEnvironmentVariables(OCI_PROVIDER_INLINE_KEY_ENV, "OCI Workload Identity Federation");
+        EnvironmentVariableHelper.setEnvironmentVariable("TF_HOME_OVERRIDE", home, false, true);
+        EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_auth", "SecurityToken");
+        EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_config_file_profile", "DEFAULT");
         EnvironmentVariableHelper.setEnvironmentVariable("OCI_CLI_CONFIG_FILE", configPath, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("OCI_CLI_PROFILE", "DEFAULT");
         EnvironmentVariableHelper.setEnvironmentVariable("OCI_CLI_AUTH", "security_token");
@@ -714,6 +728,6 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
         writeSecretFile(upstPath, upst);
         this.trackTempFile(upstPath);
 
-        return { sessionId, tenancyOcid: wif.tenancyOcid, region: wif.region, privateKeyPath, upstPath, fingerprint };
+        return { tenancyOcid: wif.tenancyOcid, region: wif.region, privateKeyPath, upstPath, fingerprint };
     }
 }

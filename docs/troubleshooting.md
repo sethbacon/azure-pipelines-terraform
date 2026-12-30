@@ -96,6 +96,31 @@ Terraform, set `allowTerraformLoggingCommands: true` on `PipelineTerraformTask@5
 prints Terraform's output unfiltered and warns on every run. The other tasks have no
 such option.
 
+### A login by `runAzLogin` no longer lasts beyond its step
+
+**Symptom:** A later `az` command fails with `Please run 'az login' to setup account`, where it used to
+work after a `PipelineTerraformTask@5` step with `runAzLogin: true`.
+
+**Cause:** The Azure CLI stores the client secret or token of a login on disk, by default in the
+agent user's `~/.azure`, where every later job on a self-hosted agent could use it. The step now uses a
+profile directory of its own and deletes it at the end. The agent user's own settings, cloud
+selection and extensions still apply, and an existing login is no longer replaced.
+
+**Fix:** Run the later commands in an `AzureCLI@2` task with the service connection.
+
+### "names a different identity than": one AWS service connection with two roles
+
+**Symptom:** `Refusing to run 'plan': 'backendAWSRoleArn' names a different identity than 'awsRoleArn'`.
+
+**Cause:** The step gives the state backend another role than the provider, on the same service
+connection. Terraform can use only one of them, and the task used to read and write the state with the
+provider's role without saying so.
+
+**Fix:** To keep that behaviour, leave `backendServiceAWS` out of the step. To give the backend its
+own role, see [separate backend and provider service
+connections](yaml-examples.md#separate-backend-and-provider-service-connections-same-cloud). For
+Google Cloud the step now uses the service account that the backend inputs name.
+
 ---
 
 ## Authentication Errors

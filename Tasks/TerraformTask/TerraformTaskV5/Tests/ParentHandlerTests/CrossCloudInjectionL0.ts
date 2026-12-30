@@ -205,6 +205,79 @@ describe('ParentCommandHandler backend credential injection', function () {
       );
     });
 
+    // #1383: under workload identity federation the connection only requests a token;
+    // the role or the service account is the identity.
+    describe('one connection, several identities', () => {
+      const WIF = 'WorkloadIdentityFederation';
+      const aws = { backendServiceAWS: 'SC', environmentServiceNameAWS: 'SC' };
+      const awsWif = { ...aws, backendAuthSchemeAWS: WIF, environmentAuthSchemeAWS: WIF, awsRoleArn: 'arn:aws:iam::1:role/deploy' };
+      const gcp = {
+        backendServiceGCP: 'SC', environmentServiceNameGCP: 'SC', backendAuthSchemeGCP: WIF, environmentAuthSchemeGCP: WIF,
+        gcpServiceAccountEmail: 'deploy@p.iam', gcpProjectNumber: '1', gcpWorkloadIdentityPoolId: 'pool', gcpWorkloadIdentityProviderId: 'ado',
+      };
+      const gcpBackend = {
+        backendGCPServiceAccountEmail: 'deploy@p.iam', backendGCPProjectNumber: '1', backendGCPWorkloadIdentityPoolId: 'pool', backendGCPWorkloadIdentityProviderId: 'ado',
+      };
+      const REFUSED = /Refusing to run 'plan': '(\w+)' names a different (service connection|identity) than '(\w+)'/;
+      const INJECTED = /State backend credential setup failed for command 'plan'/;
+      let warnings: string[];
+      const original = { warning: tasks.warning, loc: tasks.loc };
+
+      beforeEach(() => {
+        warnings = [];
+        Object.assign(tasks, { warning: (m: string) => { warnings.push(m); }, loc: (key: string, ...args: string[]) => [key, ...args].join(' ') });
+      });
+      afterEach(() => { Object.assign(tasks, original); });
+
+      async function planError(cloud: 'aws' | 'gcp', inputs: Record<string, string>): Promise<string> {
+        mockInputs({ workingDirectory: makeWorkingDirectoryWithBackend(cloud === 'aws' ? 's3' : 'gcs'), ...inputs });
+        // Every row ends in an error: no service connection exists here. Which one tells what the task decided.
+        return new ParentCommandHandler().execute(cloud, 'plan').then(() => 'no error', (err: Error) => err.message);
+      }
+
+      it('aws: another role is refused', async () => {
+        const message = await planError('aws', { ...awsWif, backendAWSRoleArn: 'arn:aws:iam::1:role/state' });
+        assert.deepStrictEqual(REFUSED.exec(message)?.slice(1), ['backendAWSRoleArn', 'identity', 'awsRoleArn']);
+        assert.match(message, /leave 'backendServiceAWS' out of this step/);
+      });
+      it('aws: a role for the backend beside static keys for the provider is refused', async () => {
+        const message = await planError('aws', { ...aws, backendAuthSchemeAWS: WIF, environmentAuthSchemeAWS: 'ServiceConnection', backendAWSRoleArn: 'arn:aws:iam::1:role/state' });
+        assert.deepStrictEqual(REFUSED.exec(message)?.slice(1), ['backendAuthSchemeAWS', 'identity', 'environmentAuthSchemeAWS']);
+      });
+      it('aws: another connection is still named as such', async () => {
+        const message = await planError('aws', { ...awsWif, backendServiceAWS: 'OTHER', backendAWSRoleArn: 'arn:aws:iam::1:role/state' });
+        assert.deepStrictEqual(REFUSED.exec(message)?.slice(1), ['backendServiceAWS', 'service connection', 'environmentServiceNameAWS']);
+      });
+      for (const [what, inputs] of [
+        ['the same role', { ...awsWif, backendAWSRoleArn: awsWif.awsRoleArn }],
+        ['no role for the backend', awsWif],
+        ['a role but no connection for the backend', { ...awsWif, backendServiceAWS: '', backendAWSRoleArn: 'arn:aws:iam::1:role/state' }],
+        ['static keys on both', { ...aws, backendAuthSchemeAWS: 'ServiceConnection', environmentAuthSchemeAWS: 'ServiceConnection', backendAWSRoleArn: 'left over' }],
+      ] as const) {
+        it(`aws: ${what} is one identity`, async () => {
+          assert.doesNotMatch(await planError('aws', inputs), REFUSED);
+          assert.deepStrictEqual(warnings.filter(w => w.startsWith('BackendUses')), []);
+        });
+      }
+      it('aws: a backend left on the default scheme keeps the provider identity, with a warning', async () => {
+        assert.doesNotMatch(await planError('aws', { ...awsWif, backendAuthSchemeAWS: 'ServiceConnection' }), REFUSED);
+        assert.ok(warnings.includes('BackendUsesProviderIdentity backendServiceAWS backendAuthSchemeAWS environmentAuthSchemeAWS'), warnings.join('\n'));
+      });
+      it('aws: a backend that init bound to its own credential is left alone', async () => {
+        mockInputs({ ...awsWif, backendAWSRoleArn: 'arn:aws:iam::1:role/state', workingDirectory: makeWorkingDirectoryWithBackend('s3', { profile: 'state' }) });
+        await assert.rejects(new ParentCommandHandler().execute('aws', 'plan'), (err: Error) => !REFUSED.test(err.message));
+      });
+
+      it('gcp: the same service account through the same provider is one identity', async () => {
+        assert.doesNotMatch(await planError('gcp', { ...gcp, ...gcpBackend }), INJECTED);
+      });
+      for (const name of Object.keys(gcpBackend)) {
+        it(`gcp: another ${name} gets its own credential`, async () => {
+          assert.match(await planError('gcp', { ...gcp, ...gcpBackend, [name]: 'other' }), INJECTED);
+        });
+      }
+    });
+
     // #1304: the provider pass cannot reach the native oci backend, so its
     // credentials are supplied on every state command, even with no backend
     // connection named and nothing bound at init.

@@ -12,6 +12,10 @@ import {
     resolveOidcRequestUrl,
 } from './credential-guards';
 import { detectBackend } from './backend-detection';
+import { resolveWifTempDir } from './temp-dir';
+import fs = require('fs');
+import os = require('os');
+import path = require('path');
 
 /**
  * The `ARM_*` variables that make the azurerm provider choose a particular
@@ -309,6 +313,7 @@ export class TerraformCommandHandlerAzureRM extends BaseTerraformCommandHandler 
         }
 
         const tenantId = requireIdentityField(serviceConnectionID, "tenantid");
+        this.isolateAzProfile();
 
         switch (authorizationScheme) {
             case AuthorizationScheme.WorkloadIdentityFederation: {
@@ -370,6 +375,29 @@ export class TerraformCommandHandlerAzureRM extends BaseTerraformCommandHandler 
         }
 
         tasks.debug("az login completed successfully.");
+    }
+
+    /**
+     * Gives az, and the az calls of terraform's local-exec, a profile directory for this
+     * step. A login stores the secret or token there in clear text on Linux and macOS, and
+     * in the agent user's own `~/.azure` it stayed for every later job (#1382). The user's
+     * settings, cloud definitions and extensions remain in effect.
+     */
+    private isolateAzProfile(): void {
+        const userProfile = process.env.AZURE_CONFIG_DIR || path.join(os.homedir(), '.azure');
+        const profile = fs.mkdtempSync(path.join(resolveWifTempDir(), 'az-profile-'));
+        this.trackTempTree(profile);
+        for (const name of ['config', 'clouds.config']) {
+            const source = path.join(userProfile, name);
+            if (fs.existsSync(source)) fs.copyFileSync(source, path.join(profile, name));
+        }
+        const extensions = path.join(userProfile, 'cliextensions');
+        if (!process.env.AZURE_EXTENSION_DIR && fs.existsSync(extensions)) {
+            EnvironmentVariableHelper.setEnvironmentVariable('AZURE_EXTENSION_DIR', extensions);
+        }
+        // An inherited one names a profile with another login; the warning tells its owner.
+        neutralizeEnvironmentVariables(['AZURE_CONFIG_DIR'], 'az login');
+        EnvironmentVariableHelper.setEnvironmentVariable('AZURE_CONFIG_DIR', profile, false, true);
     }
 
     /**

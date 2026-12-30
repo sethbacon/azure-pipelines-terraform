@@ -1754,6 +1754,12 @@ carry one identity in those variables — and it would be the provider's. Rather
 than silently authenticating to your state storage as the wrong principal, the
 task now fails the step with an error naming the inputs involved.
 
+With AWS workload identity federation the role is the identity, not the service
+connection: one connection with different `backendAWSRoleArn` and `awsRoleArn` is such
+a split too. If the provider's role may read the state, leave `backendServiceAWS` out
+of the step. For `gcs`/`gcp`, where both identities can be set, the backend uses its own
+service account in this case.
+
 There are three ways to get the split you want.
 
 #### Option 1 — bind the backend at `init` (azurerm, workload identity federation)

@@ -31,6 +31,27 @@ const PROVIDER_CONNECTION_INPUT: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
+ * Under workload identity federation the service connection only requests a token; the
+ * cloud principal comes from these inputs, given as [backend, provider]. So one connection
+ * can stand for two identities (#1383).
+ */
+const FEDERATED_IDENTITY_INPUTS: ReadonlyMap<BackendCloud, { scheme: [string, string]; principal: [string, string][] }> = new Map([
+    ['aws', {
+        scheme: ['backendAuthSchemeAWS', 'environmentAuthSchemeAWS'],
+        principal: [['backendAWSRoleArn', 'awsRoleArn']],
+    }],
+    ['gcp', {
+        scheme: ['backendAuthSchemeGCP', 'environmentAuthSchemeGCP'],
+        principal: [
+            ['backendGCPServiceAccountEmail', 'gcpServiceAccountEmail'],
+            ['backendGCPProjectNumber', 'gcpProjectNumber'],
+            ['backendGCPWorkloadIdentityPoolId', 'gcpWorkloadIdentityPoolId'],
+            ['backendGCPWorkloadIdentityProviderId', 'gcpWorkloadIdentityProviderId'],
+        ],
+    }],
+]);
+
+/**
  * Clouds whose *backend* credential environment variables are named
  * differently from their *provider* ones, and can therefore carry a second,
  * distinct identity in the same `terraform` process.
@@ -55,7 +76,7 @@ const SAME_CLOUD_INJECTABLE: ReadonlySet<BackendCloud> = new Set<BackendCloud>([
  *
  * Only oci qualifies (#1304). Terraform's native `oci` backend reads
  * `OCI_<attribute>` and `$OCI_HOME_OVERRIDE/.oci/config`. It ignores the
- * `OCI_CLI_*` variables the provider's WIF branch sets, which leaves it with no
+ * variables the provider's WIF branch sets, which leaves it with no
  * credential, and it reaches the API-key branch's `TF_VAR_*` only through an
  * undocumented SDK fallback (both measured on terraform 1.17.2).
  * `configureBackendCredentials` uses the provider's identity when the step names
@@ -104,8 +125,31 @@ const SAME_CLOUD_CONFLICT: ReadonlyMap<BackendCloud, { backendType: string; envP
     }],
 ]);
 
-function readConnectionInput(inputName: string | undefined): string | undefined {
-    return inputName ? tasks.getInput(inputName, false) : undefined;
+/**
+ * The [backend, provider] inputs that give the state backend another identity than the
+ * provider's, or undefined when the provider's credentials serve both.
+ */
+function findIdentityDifference(cloud: BackendCloud, providerName: string): [string, string] | undefined {
+    const inputs: [string, string] = [
+        BACKEND_CONNECTION_INPUT.get(cloud) || 'the backend input', PROVIDER_CONNECTION_INPUT.get(providerName) || 'the provider input'];
+    const differs = ([backend, provider]: [string, string]) => {
+        const value = tasks.getInput(backend, false);
+        return !!value && value !== tasks.getInput(provider, false);
+    };
+    if (!tasks.getInput(inputs[0], false)) return undefined;
+    if (differs(inputs)) return inputs;
+
+    const federated = FEDERATED_IDENTITY_INPUTS.get(cloud);
+    if (!federated) return undefined;
+    const [backendFederated, providerFederated] = federated.scheme.map(name => tasks.getInput(name, false) === 'WorkloadIdentityFederation');
+    if (backendFederated && !providerFederated) return federated.scheme;
+    if (backendFederated) return federated.principal.find(differs);
+    if (providerFederated) {
+        // The agent fills in the default scheme, so this can also be a step that only
+        // repeats the connection and always read its state as the provider.
+        tasks.warning(tasks.loc('BackendUsesProviderIdentity', inputs[0], federated.scheme[0], federated.scheme[1]));
+    }
+    return undefined;
 }
 
 /** Did `terraform init` already bind the backend to a credential of its own? */
@@ -115,21 +159,23 @@ function hasOwnCachedCredential(backend: BackendRecord): boolean {
 }
 
 function sameCloudConflictMessage(
-    backendCloud: BackendCloud, command: string, backendInput: string, providerInput: string | undefined,
+    backendCloud: BackendCloud, command: string, backendInput: string, providerInput: string,
 ): string {
     const conflict = SAME_CLOUD_CONFLICT.get(backendCloud);
     const backendType = conflict?.backendType ?? backendCloud;
     const envPrefix = conflict?.envPrefix ?? `${backendCloud.toUpperCase()}_*`;
     return (
-        `Refusing to run '${command}': '${backendInput}' names a different service connection than ` +
-        `'${providerInput || 'the provider input'}', but the ${backendType} backend and the ${backendCloud} provider both ` +
+        `Refusing to run '${command}': '${backendInput}' names a different ` +
+        `${backendInput === BACKEND_CONNECTION_INPUT.get(backendCloud) ? 'service connection' : 'identity'} than ` +
+        `'${providerInput}', but the ${backendType} backend and the ${backendCloud} provider both ` +
         `resolve their identity from the same ${envPrefix} environment variables, so only one of the two can be honoured ` +
         `in a single terraform run — and it would silently be the provider's. Resolve it by any of: ` +
         `(1) ${conflict?.initRemedy ?? 'bind the backend to its own credential at init'}; ` +
         `(2) configure the provider block from input variables, since explicit provider arguments out-rank ${envPrefix}, ` +
         `leaving those environment variables to the backend — see ` +
         `docs/yaml-examples.md#separate-backend-and-provider-service-connections-same-cloud; ` +
-        `(3) use the same service connection for both the backend and the provider.`
+        `(3) use the same service connection for both the backend and the provider, with the same identity inputs, or leave ` +
+        `'${BACKEND_CONNECTION_INPUT.get(backendCloud)}' out of this step so that the state is read with the provider's identity.`
     );
 }
 
@@ -224,7 +270,7 @@ export class ParentCommandHandler implements IParentCommandHandler {
                 `connection, from the provider's. Underlying error: ${reason}.`
                 : sameCloud
                 ? `State backend credential setup failed for command '${command}': the '${backendCloud}' backend was given ` +
-                `its own service connection, but its inputs are incomplete. Add the '${backendCloud}' backend inputs to ` +
+                `its own identity, but its inputs are incomplete. Add the '${backendCloud}' backend inputs to ` +
                 `this step. Underlying error: ${reason}. See ` +
                 `docs/yaml-examples.md#separate-backend-and-provider-service-connections-same-cloud for examples.`
                 : `Cross-cloud state backend credential setup failed for command '${command}': detected a '${backendCloud}' ` +
@@ -239,7 +285,7 @@ export class ParentCommandHandler implements IParentCommandHandler {
     /**
      * Backend and provider are the same cloud, so the provider pass normally
      * authenticates both. Returns true only when the step nominated a
-     * *separate* connection for the backend that the provider pass would
+     * *separate* identity for the backend that the provider pass would
      * otherwise silently override, and throws when that separation cannot be
      * expressed at all (see {@link SAME_CLOUD_INJECTABLE}). Always true for a
      * backend the provider pass cannot reach (see {@link SAME_CLOUD_ALWAYS_INJECT}).
@@ -249,12 +295,8 @@ export class ParentCommandHandler implements IParentCommandHandler {
         if (SAME_CLOUD_ALWAYS_INJECT.has(backendCloud)) {
             return true;
         }
-        const backendInput = BACKEND_CONNECTION_INPUT.get(backendCloud);
-        const backendConnection = readConnectionInput(backendInput);
-        const providerInput = PROVIDER_CONNECTION_INPUT.get(providerName);
-        const providerConnection = readConnectionInput(providerInput);
-
-        if (!backendConnection || backendConnection === providerConnection) {
+        const difference = findIdentityDifference(backendCloud, providerName);
+        if (!difference) {
             return false;
         }
 
@@ -264,7 +306,7 @@ export class ParentCommandHandler implements IParentCommandHandler {
         }
 
         if (!SAME_CLOUD_INJECTABLE.has(backendCloud)) {
-            throw new Error(sameCloudConflictMessage(backendCloud, command, backendInput || 'the backend input', providerInput));
+            throw new Error(sameCloudConflictMessage(backendCloud, command, ...difference));
         }
 
         return true;

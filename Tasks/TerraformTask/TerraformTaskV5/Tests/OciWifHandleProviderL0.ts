@@ -156,7 +156,7 @@ describe('handleProviderWIF -- OCI WIF config content, fingerprint, secret maski
 
         assert.ok(path.basename(privateKeyPath).startsWith('oci-wif-key-'));
         assert.ok(path.basename(upstPath).startsWith('oci-wif-upst-'));
-        assert.ok(path.basename(configPath).startsWith('oci-wif-config-'));
+        assert.ok(configPath.endsWith(path.join('.oci', 'config')));
 
         // Independently re-derive the fingerprint from the REAL generated
         // private key file to prove the config's fingerprint= line is
@@ -186,7 +186,15 @@ describe('handleProviderWIF -- OCI WIF config content, fingerprint, secret maski
         assert.strictEqual(process.env['TF_VAR_tenancy_ocid'], 'ocid1.tenancy.oc1..dummy');
         assert.strictEqual(process.env['TF_VAR_region'], 'us-ashburn-1');
 
+        // What the provider itself reads (#1380). Run with provider 9.12.1 against a local
+        // server, these make it sign with the session token; the OCI_CLI_* names do not.
+        const home = process.env['TF_HOME_OVERRIDE']!;
+        assert.strictEqual(configPath, path.join(home, '.oci', 'config'), 'the provider looks nowhere else');
+        assert.strictEqual(process.env['TF_VAR_auth'], 'SecurityToken');
+        assert.strictEqual(process.env['TF_VAR_config_file_profile'], 'DEFAULT');
+
         handler.cleanupTempFiles();
+        assert.strictEqual(fs.existsSync(home), false);
     });
 
     it('setSecret()s every non-boundary line of the real ephemeral private key, plus the OIDC token and the UPST', async () => {
