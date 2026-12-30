@@ -1150,7 +1150,7 @@
             "type": "multiLine",
             "label": "Backend configuration (key=value pairs)",
             "required": false,
-            "helpMarkDown": "One backend-config argument per line in key=value format. Each line is passed as a separate -backend-config flag to terraform init. Lines starting with # are ignored as comments.\n\nDo not put a password, key or token here: the values are visible on the command line, and Terraform saves them in .terraform/terraform.tfstate and in plan files. Set the environment variable of the backend instead, for example PG_CONN_STR, TF_HTTP_PASSWORD or CONSUL_HTTP_TOKEN.\n\nExamples:\n  HTTP backend:   address=https://my-server/state\n  PostgreSQL:     schema_name=network",
+            "helpMarkDown": "One backend-config argument per line in key=value format. Each line is passed as a separate -backend-config flag to terraform init. Lines starting with # are ignored as comments.\n\nDo not put anything confidential here: the values are visible on the command line, and Terraform saves them in .terraform/terraform.tfstate and in plan files. Set the environment variables of the backend for that, for example PG_CONN_STR.\n\nExamples:\n  HTTP backend:   address=https://my-server/state\n  PostgreSQL:     schema_name=network",
             "groupName": "backendGeneric"
         },
         {

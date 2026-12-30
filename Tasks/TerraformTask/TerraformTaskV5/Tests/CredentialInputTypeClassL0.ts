@@ -36,8 +36,6 @@ const EXEMPT: Record<string, string> = {
     'A secureFile input: the file is delivered by the agent secure-files store, which is already a secret channel.',
   'TerraformTaskV5:terraformVariables':
     'A multiLine list of NAME=VALUE pairs whose help directs sensitive values to secureVarsFile; password type cannot render multi-line.',
-  'TerraformTaskV5:backendConfigArgs':
-    'A multiLine list of backend settings; its help forbids credentials and names the environment variables for them, and the task warns about one (#1392).',
   'TerraformTaskV5:ociWifClientId':
     'A client identifier, not a client secret -- the OCI WIF exchange authenticates with a federated token, never a static client credential.',
   'TerraformTaskV5:publishApplyResults':
