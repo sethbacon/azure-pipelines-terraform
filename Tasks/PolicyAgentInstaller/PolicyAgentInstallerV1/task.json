@@ -106,8 +106,8 @@
             "label": "Require GPG signature verification",
             "defaultValue": "true",
             "required": false,
-            "visibleRule": "policyAgent != opa && downloadSource != registry",
-            "helpMarkDown": "Sentinel, tfpolicy-plugin and tfpolicy only. When enabled, fail if the GPG signature of SHA256SUMS is unavailable. Disable for mirrors that do not serve .sig files."
+            "visibleRule": "policyAgent != opa",
+            "helpMarkDown": "Sentinel, tfpolicy-plugin and tfpolicy only. When enabled, fail if the GPG signature of SHA256SUMS is unavailable. Applies to the registry source when the registry advertises a signed SHA256SUMS (shasums_url and shasums_signature_url); a registry that does not falls back to checksum-only trust, with a warning. Disable for mirrors that do not serve .sig files."
         },
         {
             "name": "requireChecksum",
@@ -181,7 +181,7 @@
         "ResolvingLatestFromRegistry": "Resolving latest version from registry: %s",
         "ResolvedVersionFromRegistry": "Resolved latest version from registry: %s",
         "RegistryDownloadHostNotAllowed": "Registry download_url host '%s' is not in registryAllowedHosts: %s",
-        "RegistryTrustAnchorIsChecksumOnly": "Installed from the private registry (%s). Integrity rests on the SHA256 the registry itself asserts, delivered over the same TLS session as the archive -- no signature is verified on this path. The official and mirror sources of Sentinel, tfpolicy-plugin and tfpolicy verify SHA256SUMS against the pinned HashiCorp GPG key; requireGpgSignature does not apply to downloadSource=registry. A compromised or misconfigured registry can serve a modified archive whose recorded hash matches it. Use downloadSource official, or a mirror that publishes a signed SHA256SUMS, if you need signature-anchored trust.",
+        "RegistryTrustAnchorIsChecksumOnly": "Installed from the private registry (%s). This registry did not advertise a signed SHA256SUMS for this version, so integrity rests on the SHA256 the registry itself asserts, delivered over the same TLS session as the archive -- no signature was verified. A compromised or misconfigured registry can serve a modified archive whose recorded hash matches it. Use a registry that advertises HashiCorp's signed SHA256SUMS (shasums_url and shasums_signature_url), downloadSource official, or a mirror that publishes a signed SHA256SUMS, if you need signature-anchored trust.",
         "SignatureToggleInertForAgent": "'%s' was set, but it has no effect for policyAgent=%s -- OPA has no GPG signature anchor on any download source. This setting only applies to Sentinel, tfpolicy-plugin and tfpolicy. Remove it.",
         "RegistryDownloadHostIsPrivate": "Registry download_url host '%s' is, or resolves to, a private/link-local address, which is refused by default (a common SSRF target, e.g. the cloud metadata service). Set registryAllowedHosts to explicitly allow this host if it is a legitimate internal mirror.",
         "MirrorDownloadHostIsPrivate": "Mirror download host '%s' is, or resolves to, a private/link-local address, which is refused (a common SSRF target, e.g. the cloud metadata service). Set mirrorAllowedHosts to explicitly allow this host if it is a legitimate internal mirror.",

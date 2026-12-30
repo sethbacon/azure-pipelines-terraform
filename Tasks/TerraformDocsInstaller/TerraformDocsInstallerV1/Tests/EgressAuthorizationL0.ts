@@ -239,6 +239,11 @@ const SITE_ROWS: SiteRow[] = [
     },
     {
         file: "Tasks/PolicyAgentInstaller/PolicyAgentInstallerV1/src/policy-agent-installer.ts",
+        fn: "downloadFromRegistry", sink: "verifyRegistrySums", verdict: "AUTHORIZED",
+        why: "shasums_url and shasums_signature_url are registry-returned, same as download_url: verifyRegistrySums authorizes both hosts through assertEgressHostAllowed before it fetches either (#1393)",
+    },
+    {
+        file: "Tasks/PolicyAgentInstaller/PolicyAgentInstallerV1/src/policy-agent-installer.ts",
         fn: "downloadFromMirror", sink: "downloadFromMirrorUrl", verdict: "AUTHORIZED",
         why: "dynamic destination: the host is authorized through assertEgressHostAllowed on the initial URL and on every redirect hop (#161/#679/#729/#769/#799)",
     },

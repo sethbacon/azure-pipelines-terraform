@@ -87,6 +87,8 @@ Configures Terraform to download providers from a network mirror instead of the 
 
 **The mirror is the only source for the providers it serves.** Terraform takes the version lists of every installation method that matches a provider, selects the newest version, and then requires the first matching method to supply it. A network mirror answering 404 for a version it never listed stops `terraform init`; Terraform does not move on to the origin registry. A `direct` block that matched the same providers as the mirror would therefore break every build for as long as the mirror is behind the origin registry — for example while a new version waits for approval on the mirror. The task never writes one: `direct` covers only the providers the mirror patterns leave out, and a pipeline that sets just `mirrorUrl` gets a mirror-only configuration. See the [examples](docs/yaml-examples.md#pipelineterraformprovidermirror1).
 
+**Commit the lock file when you use a mirror.** Terraform does not check a provider's publisher signature when a mirror serves it, so only the hashes in `.terraform.lock.hcl` protect against a modified provider. See [Check the providers of a mirror](docs/yaml-examples.md#check-the-providers-of-a-mirror).
+
 **Output variables:**
 
 | Variable         | Description                                         |
@@ -353,7 +355,7 @@ Installs a policy engine — **OPA** (sha256-verified binary from the `open-poli
 | `registryMirrorName`   | `opa`      | Mirror name configured in the registry (e.g. `opa` or `sentinel`). Used when `downloadSource=registry`.                                                                                                                                                                                                                                                                                                                                 |
 | `registryAllowedHosts` | —          | Optional comma/newline-separated allowlist of the hostnames the registry source may contact: the registry itself, the pre-signed `download_url`, and every redirect (`*.` matches exactly one label). List the registry host as well as the storage host. Empty (default) accepts any public host but refuses one that is, or resolves to, a private or link-local address. Used when `downloadSource=registry`.                        |
 | `mirrorBaseUrl`        | —          | Base HTTPS URL of a custom mirror that replicates the official release path structure. Required when `downloadSource=mirror`.                                                                                                                                                                                                                                                                                                           |
-| `requireGpgSignature`  | `true`     | Sentinel and tfpolicy-plugin only. Fail if the GPG signature is unavailable.                                                                                                                                                                                                                                                                                                                                                                         |
+| `requireGpgSignature`  | `true`     | Sentinel, tfpolicy-plugin and tfpolicy only. Fail if the GPG signature is unavailable. A registry that advertises no signature is used with a warning.                                                                                                                                                                                                                                                                                               |
 | `requireChecksum`      | `true`     | Fail if a SHA256 checksum is unavailable.                                                                                                                                                                                                                                                                                                                                                                                               |
 
 **Output variables:** `policyAgentLocation`, `policyAgentDownloadedFrom`, and `TF_POLICY_PLUGIN` for `tfpolicy-plugin`. OPA ships `amd64`/`arm64` only.
@@ -373,7 +375,7 @@ Evaluates **OPA** or **Sentinel** policies against Terraform plan JSON (`terrafo
 | `mode`                    | `evaluate`       | `evaluate` checks a plan against the policies; `test` runs the policy repository's own tests (`sentinel test`, `opa test`, `tfpolicy test`) and publishes each test case. See [Test policies in their own pipeline](docs/yaml-examples.md#test-policies-in-their-own-pipeline). |
 | `engine`                  | `opa`            | `opa` or `sentinel`; `tfpolicy` (Terraform Policy) with `mode: test` only. |
 | `inputFile`               | —                | Path to the plan JSON to evaluate. Required in evaluate mode; not used in test mode. |
-| `policyAgentPath`         | —                | Optional explicit path to the `opa`/`sentinel` binary. Defaults to the binary on `PATH`.                                              |
+| `policyAgentPath`         | —                | Optional explicit path to the `opa`/`sentinel` binary. Defaults to the one `PipelinePolicyAgentInstaller@1` installed in this job, else to the binary on `PATH`. |
 | `policySource`            | `path`           | `path` (local directory) or `gitUrl` (HTTPS shallow clone / ref checkout).                                                            |
 | `policyPath`              | —                | Policy directory when `policySource=path`.                                                                                            |
 | `policyRepoUrl`           | —                | Policy repo URL when `policySource=gitUrl`. Pairs with `policyRepoRef`/`policyRepoSubdir`/`policyRepoToken`.                          |
@@ -454,7 +456,7 @@ Downloads are verified against the published `terraform-docs-v<version>.sha256su
 
 ### `PipelineTerraformDocs@1` — terraform-docs
 
-Generates documentation for a Terraform module using terraform-docs. Requires terraform-docs on the `PATH` (run `PipelineTerraformDocsInstaller@1` first).
+Generates documentation for a Terraform module using terraform-docs. Runs the terraform-docs that `PipelineTerraformDocsInstaller@1` installed in this job, else the one on the `PATH`.
 
 | Input            | Default          | Description                                                                                                       |
 | ---------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------- |

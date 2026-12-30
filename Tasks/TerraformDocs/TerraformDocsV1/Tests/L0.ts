@@ -71,6 +71,7 @@ describe('TerraformDocs Test Suite', function () {
 
   expectSuccess('ConsoleOutputSuccess');
   expectSuccess('AdditionalArgsSuccess');
+  expectSuccess('RecordedToolPath');
 
   it('ConsoleOutputLoggingCommandsBlocked — logging commands in terraform-docs output never reach the agent', async () => {
     const tr = new ttm.MockTestRunner(path.join(__dirname, 'ConsoleOutputLoggingCommandsBlocked.js'));

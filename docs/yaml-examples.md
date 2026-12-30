@@ -264,6 +264,16 @@ Every provider comes from the mirror, and only the versions the mirror lists can
     allowDirectFallback: false
 ```
 
+### Check the providers of a mirror
+
+Terraform checks a provider's publisher signature only when it installs from the origin registry. From a mirror it accepts whatever the mirror serves, unless the lock file (`.terraform.lock.hcl`) has other hashes. So record the hashes once, on a computer that reaches the origin registry, for every platform your agents run on, and commit the file:
+
+```bash
+terraform providers lock -platform=linux_amd64 -platform=windows_amd64
+```
+
+`lockfileReadonly: true` on the init step then makes `init` fail when a provider is not in the lock file, instead of adding what the mirror served. A provider that does not match its hashes always fails.
+
 ### Mirror with some providers installed directly
 
 List the providers the mirror should not serve. They are installed from the origin registry; everything else stays on the mirror.
@@ -1913,7 +1923,7 @@ job runs (GitHub for OPA, the HashiCorp checkpoint API for Sentinel), so pin a
 version for reproducible builds. Sentinel is verified against the GPG-signed
 `SHA256SUMS` from releases.hashicorp.com, and `requireGpgSignature` (default
 `true`) makes the install fail when the signature file is unavailable. That input
-has no effect for OPA, which publishes no signature, or for the registry source.
+has no effect for OPA, which publishes no signature.
 OPA's `.sha256` file only proves the download arrived intact, not who published it.
 
 ```yaml
@@ -1978,9 +1988,15 @@ The task asks the registry for
 `<registryUrl>/terraform/binaries/<name>/versions/<version>/<os>/<arch>`, where
 `<name>` is `registryMirrorName` (`opa` by default; set it to `sentinel` for
 Sentinel). The answer holds an HTTPS `download_url` and the file's `sha256`, and
-`latest` is resolved by the registry. That `sha256` is the only integrity check on
-this path: no signature is verified, and with `requireChecksum` on, a registry
-that returns no `sha256` fails the install.
+`latest` is resolved by the registry.
+
+For Sentinel, tfpolicy-plugin and tfpolicy the answer can also name the version's
+`SHA256SUMS` and its signature (`shasums_url` and `shasums_signature_url`). The task
+then verifies that signature against HashiCorp's key and takes the checksum from
+the verified file; `requireGpgSignature` applies. Without them, and always for OPA,
+the `sha256` is the only integrity check. The task warns about that for the agents
+that HashiCorp signs. With `requireChecksum` on, a registry that returns neither
+fails the install.
 
 By default the task refuses a registry or `download_url` host that is, or
 resolves to, a private or link-local address, and accepts any other.
@@ -2138,9 +2154,10 @@ deletes_resources if {
 
 #### Use a specific engine binary
 
-The task finds `opa` or `sentinel` on `PATH`, which is where
-`PipelinePolicyAgentInstaller@1` puts it. `policyAgentPath` names the binary
-instead, for example the one the installer reports in `policyAgentLocation`:
+The task runs the engine that `PipelinePolicyAgentInstaller@1` installed last in the
+job, if it is the one in `engine`, and otherwise the `opa` or `sentinel` on `PATH`.
+`policyAgentPath` names the binary instead, for example the one that a certain
+installer step reports in `policyAgentLocation`:
 
 ```yaml
 - task: PipelinePolicyAgentInstaller@1
@@ -2990,7 +3007,7 @@ the full path of the installed binary (its directory is also prepended to `PATH`
 ## PipelineTerraformDocs@1
 
 Generate documentation for a Terraform module with terraform-docs. Requires
-terraform-docs on `PATH` — run `PipelineTerraformDocsInstaller@1` first.
+terraform-docs — run `PipelineTerraformDocsInstaller@1` first, or have it on `PATH`.
 terraform-docs exits non-zero on error and, with `outputCheck`, when the target
 file is out of date — either fails the task.
 

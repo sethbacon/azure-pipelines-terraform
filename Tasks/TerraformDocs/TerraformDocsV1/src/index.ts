@@ -5,6 +5,7 @@ import fs = require('fs');
 import path = require('path');
 import { buildTerraformDocsArgs, buildModulePathArgs, sanitizeConfigFile, TerraformDocsConfig } from './args-builder';
 import { execWithTimeout, TOOL_EXEC_TIMEOUT_MS } from './exec-timeout';
+import { resolveToolPath } from './tool-path';
 
 // Upper bound on terraform-docs stdout+stderr buffered to classify an --output-check
 // failure and fold crash detail into the error message (mirrors the #632 / CWE-400
@@ -59,7 +60,7 @@ async function run() {
             recursivePath: tasks.getInput('recursivePath', false),
         };
 
-        const toolPath = tasks.which('terraform-docs', true);
+        const toolPath = resolveToolPath('terraform-docs', 'terraformDocsLocation');
         const toolRunner: ToolRunner = tasks.tool(toolPath);
 
         for (const arg of buildTerraformDocsArgs(config)) {
