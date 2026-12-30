@@ -38,6 +38,8 @@ import './PolicyTestsL0';
 import './SentinelCacheL0';
 // OPA: a bundle manifest below the policy root is refused.
 import './OpaNestedManifestL0';
+// What opa exec did and did not evaluate, and the names printed about it.
+import './OpaInputCoverageL0';
 
 describe('TerraformPolicyCheck Test Suite', function () {
 

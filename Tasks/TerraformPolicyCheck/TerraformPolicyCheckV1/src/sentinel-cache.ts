@@ -1,6 +1,7 @@
 import tasks = require('azure-pipelines-task-lib/task');
 import path = require('path');
 import fs = require('fs');
+import { toSingleLogLine } from './log-markers';
 
 /**
  * Sentinel keeps a cache, `.sentinel/`, in the directory it runs in. The cache
@@ -49,7 +50,7 @@ export async function withFreshSentinelCache<T>(workingDir: string, run: () => P
         );
     }
     if (removed) {
-        console.log(`Removed Sentinel's cache ${cacheDir}, which came with the policy source: Sentinel loads modules and policies from the paths it records, which need not be this source's.`);
+        console.log(toSingleLogLine(`Removed Sentinel's cache ${cacheDir}, which came with the policy source: Sentinel loads modules and policies from the paths it records, which need not be this source's.`));
     }
     try {
         return await run();

@@ -127,6 +127,20 @@ const FAMILIES = [
         ],
     },
     {
+        // Keeps names and values from a policy repository, a ServiceNow response or
+        // Terraform's own output from acting as an agent logging command when a task
+        // prints them. A marker that one copy breaks and another lets through is a
+        // hole in the task that has the older copy.
+        dirs: [
+            'Tasks/TerraformTask/TerraformTaskV5/src',
+            'Tasks/TerraformPolicyCheck/TerraformPolicyCheckV1/src',
+            'Tasks/PublishKbArticle/PublishKbArticleV1/src',
+        ],
+        modules: [
+            'log-markers.ts',
+        ],
+    },
+    {
         // URI-scheme validation shared by the two independent HTML sanitizer/gate
         // layers guarding the ServiceNow KB-publishing pipeline: Markdown2Html's
         // render-time sanitizeRenderedHtml() and PublishKbArticle's downstream
