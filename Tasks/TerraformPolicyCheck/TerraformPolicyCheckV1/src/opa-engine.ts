@@ -44,8 +44,8 @@ export function assertNoNestedManifest(policyDir: string): void {
 /**
  * Runs `opa exec --decision <decisionPath> --bundle <policyDir> <inputFile>` and
  * returns its parsed result entries. Throws on anything that is not a decision:
- * a non-zero exit, output that is not JSON, or an entry carrying an evaluation
- * error -- which is how OPA reports a decision that is undefined, so a decision
+ * a non-zero exit, output that is not JSON, no evaluated input at all, or an
+ * entry carrying an evaluation error -- which is how OPA reports a decision that is undefined, so a decision
  * path naming no rule fails here rather than reading as "no violations".
  */
 export async function execOpaDecision(
@@ -100,6 +100,11 @@ export async function execOpaDecision(
     // fold every entry's error into the thrown message rather than inspecting only the
     // first and silently dropping a real evaluation error on a later entry (#1113).
     const results = parsed.result ?? [];
+    // opa exec skips an input it has no parser for, by file extension, and still
+    // exits 0. Nothing was evaluated then, which must not read as "no violations".
+    if (results.length === 0) {
+        throw new Error(tasks.loc('OpaNothingEvaluated', inputFile));
+    }
     const errored = results.filter((r): r is { path?: string; error: unknown } => r.error !== undefined && r.error !== null);
     if (errored.length > 0) {
         const detail = errored.map(r => `${r.path ?? '(unknown path)'}: ${JSON.stringify(r.error)}`).join('; ');
@@ -122,10 +127,11 @@ export async function runOpa(opaPath: string, policyDir: string, inputFile: stri
     const failMode = validateFailMode(tasks.getInput('failMode') || 'nonEmpty');
 
     const { results, stdout } = await execOpaDecision(opaPath, policyDir, inputFile, decisionPath);
-    const entry = results[0];
-
-    const decision = entry ? entry.result : undefined;
-    const violations = extractViolations(decision, failMode, decisionPath);
+    // One entry per input file: a directory as inputFile gives more than one.
+    const violations = results.flatMap((entry) => {
+        const found = extractViolations(entry.result, failMode, decisionPath);
+        return results.length > 1 ? found.map((v) => `${entry.path ?? '(unknown path)'}: ${v}`) : found;
+    });
     const passed = violations.length === 0;
 
     const cases: PolicyCase[] = passed

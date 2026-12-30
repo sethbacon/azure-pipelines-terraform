@@ -204,7 +204,7 @@ The managed cosign is itself downloaded from github.com. An agent that cannot re
 
 ### Re-verify the tool cache on a shared agent
 
-A cached binary that carries no local integrity marker is re-downloaded and re-verified before use whenever `requireChecksum` is on. An unreachable source (network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the task. `requireOnlineReverification` turns that warning into a failure. `forceOnlineReverification` goes further: every cache hit is re-downloaded and compared byte for byte with the cached copy, even when its marker is valid, and an unreachable source always fails the task. Both default to `false`, which keeps offline and air-gapped cache reuse working.
+With `requireChecksum` on, a cached binary is re-downloaded and re-verified before use if its local integrity marker does not show the verification this job requires. That is a version cached by 1.23.1 or earlier, by a job that required less (for example `requireGpgSignature: false`), or from another source. An unreachable source (network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the task. `requireOnlineReverification` turns that warning into a failure. `forceOnlineReverification` goes further: every cache hit is re-downloaded and compared byte for byte with the cached copy, even when its marker is valid, and an unreachable source always fails the task. Both default to `false`, which keeps offline and air-gapped cache reuse working.
 
 ```yaml
 - task: PipelineTerraformInstaller@1
@@ -1983,9 +1983,11 @@ it.
 
 #### Re-verify a cached policy engine
 
-On a persistent self-hosted agent the tool cache outlives the job. A cached
-binary that carries no local integrity marker is re-downloaded and re-verified
-before use whenever `requireChecksum` is on. An unreachable source (network, DNS or
+On a persistent self-hosted agent the tool cache outlives the job. With
+`requireChecksum` on, a cached binary is re-downloaded and re-verified before use if
+its local integrity marker does not show the verification this job requires. That is
+a version cached by 1.23.1 or earlier, by a job that required less (for example
+`requireGpgSignature: false`), or from another source. An unreachable source (network, DNS or
 TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer
 that cannot be used, such as a login page or HTTP 403 or 404, fails the task.
 `requireOnlineReverification` turns that warning into a failure.
@@ -2479,8 +2481,10 @@ describing what the run did **not** do, straight from the drift contract:
 all leave the agent as `added: 0, changed: 0, destroyed: 0, drifted: false` —
 byte-identical bodies — so "we checked and it was clean" and "we never finished
 checking" were the same report, and TSM auto-resolved the live drift record on
-either. Gate on `driftDetected` by all means, but treat `unparseable` as a
-failure of the check rather than as a clean result.
+either. The step fails when the document is not a plan. It still writes the
+report and sends the callback, both with `unparseable: true`, but it does not set
+`driftDetected` or the three counts, so a condition on them cannot read a check
+that never ran as a clean one.
 
 ### Control module provenance
 
@@ -2920,8 +2924,9 @@ it.
 
 ### Re-verify the tool cache on a shared agent
 
-A cached binary that carries no local integrity marker is re-downloaded and
-re-verified before use whenever `requireChecksum` is on. An unreachable source
+With `requireChecksum` on, a cached binary is re-downloaded and re-verified before
+use if its local integrity marker does not show the verification this job requires.
+That is a version cached by 1.23.1 or earlier, or from another source. An unreachable source
 (network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any
 other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the
 task. `requireOnlineReverification` turns that warning into a failure.

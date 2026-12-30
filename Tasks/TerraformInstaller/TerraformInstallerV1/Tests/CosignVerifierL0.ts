@@ -163,11 +163,21 @@ describe('cosign-verifier: verifyCosignSignature behavior', () => {
     it('warns and returns when cosign is missing and verification is not required', async () => {
         stubLogging();
         t.which = () => { throw new Error('cosign not found'); };
-        await verifyCosignSignature('sums', 'https://x.example/sig', 'https://x.example/pem', VERSION, false, undefined, 'ambient');
+        const signed = await verifyCosignSignature('sums', 'https://x.example/sig', 'https://x.example/pem', VERSION, false, undefined, 'ambient');
+        assert.strictEqual(signed, false);
         assert.ok(
             warnings.some((w) => /without signature verification/.test(w)),
             'expected a downgrade warning',
         );
+    });
+
+    it('warns and reports no signature when signature/certificate are withheld and not required', async () => {
+        stubLogging();
+        t.which = () => '/usr/bin/cosign';
+        hc.fetchBufferAllow404 = async () => null;
+        const signed = await verifyCosignSignature('sums', 'https://x.example/sig', 'https://x.example/pem', VERSION, false, undefined, 'ambient');
+        assert.strictEqual(signed, false);
+        assert.ok(warnings.some((w) => /unavailable \(404\)/.test(w)), warnings.join('\n'));
     });
 
     it('throws a typed VerificationFailure when signature/certificate are withheld and required (#589)', async () => {
@@ -199,7 +209,8 @@ describe('cosign-verifier: verifyCosignSignature behavior', () => {
             exec: async () => 0,
         });
 
-        await verifyCosignSignature('sums-content', 'https://x.example/sig', 'https://x.example/pem', VERSION, true, undefined, 'ambient');
+        const signed = await verifyCosignSignature('sums-content', 'https://x.example/sig', 'https://x.example/pem', VERSION, true, undefined, 'ambient');
+        assert.strictEqual(signed, true);
 
         const idIdx = args.indexOf('--certificate-identity-regexp');
         assert.ok(idIdx >= 0, 'the --certificate-identity-regexp flag should be passed');

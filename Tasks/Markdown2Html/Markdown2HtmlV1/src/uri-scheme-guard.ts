@@ -87,9 +87,10 @@ export const DANGEROUS_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'n
 /**
  * CSS constructs that can fetch a network resource or execute script from within
  * a stylesheet or an inline `style` attribute: a `url(...)` reference
- * (background-image, @import, @font-face src, list-style-image, cursor, … all
- * ultimately need one to fetch anything), `@import`, IE `expression(...)`,
- * `-moz-binding`, and `behavior:`. Any one of these in author-supplied CSS is a
+ * (background-image, @font-face src, list-style-image, cursor, …), the functions
+ * that take the address as a plain string instead (`image-set("…")` with or
+ * without a vendor prefix, `image("…")`, `src("…")`), `@import`, IE
+ * `expression(...)`, `-moz-binding`, and `behavior:`. Any one of these in author-supplied CSS is a
  * CSS-injection/exfiltration primitive (e.g. an attribute-selector-driven
  * `background: url(...)` that leaks page content byte-by-byte) even when the URL
  * uses an ordinary https:// scheme that the URI_BEARING_ATTRIBUTES check never
@@ -108,15 +109,11 @@ export const DANGEROUS_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'n
  * `.test()` is stateless and safe to call across many elements/attributes.
  *
  * IMPORTANT: this raw-text blocklist must NOT be matched against the author's
- * bytes directly, nor against a single "normalized" string — it is wrapped by
- * cssHasDangerousConstruct(), which mirrors the CSS tokenizer's ordering
- * (comments are lexed BEFORE escapes are processed) and tests the blocklist
- * against BOTH the comment-stripped raw text AND its escape-decoded form,
- * blocking if either matches. A single normalized string cannot express that,
- * and collapsing to one forced a decode/strip order — decode-then-strip was
- * itself a bypass (#587 follow-up). See cssHasDangerousConstruct().
+ * bytes directly. It is wrapped by cssHasDangerousConstruct(), which treats
+ * comments and escapes in the order in which a browser does.
  */
-export const DANGEROUS_CSS_PATTERN = /url\s*\(|@import|expression\s*\(|-moz-binding|behaviou?r\s*:/i;
+export const DANGEROUS_CSS_PATTERN =
+  /url\s*\(|image-set\s*\(|(?<![\w-])(?:image|src)\(|@import|expression\s*\(|-moz-binding|behaviou?r\s*:/i;
 
 /**
  * CSS that takes an element OUT of the document flow and puts it over the page:
@@ -131,45 +128,54 @@ export const DANGEROUS_CSS_PATTERN = /url\s*\(|@import|expression\s*\(|-moz-bind
  * Markdown2Html syntax-highlighting theme (url-free, flow-only) survives
  * publication, and an author-supplied `<style>` rode in beside it with any CSS
  * that merely avoided a `url()` (azure-pipelines-terraform#1106 finding 2).
- * Checked with the same comment-and-escape handling as the pattern above, so a
- * commented or `\70 osition`-escaped spelling is caught too.
+ * `position` is accepted only with a value that keeps the element in the flow,
+ * because `var(...)` can name any other value without spelling it. Checked with the
+ * same comment-and-escape handling as the pattern above, so a commented or
+ * `\70 osition`-escaped spelling is caught too.
  */
 export const DANGEROUS_CSS_OVERLAY_PATTERN =
-  /position\s*:\s*(fixed|absolute|sticky)|z-index\s*:|opacity\s*:|pointer-events\s*:|transform\s*:|clip-path\s*:/i;
+  /(?<![a-z-])position\s*:(?!\s*(?:static|relative|initial|unset|inherit|revert)\b)|z-index\s*:|opacity\s*:|pointer-events\s*:|transform\s*:|clip-path\s*:/i;
 
 /**
- * Strip CSS comments the way a browser's CSS tokenizer does, as the FIRST step —
- * before any escape decoding. A real CSS comment is discarded by the lexer and
- * acts only as a token separator, so `url` and its `(` split by a comment
- * collapse back to `url(` here and cannot be used to break up a blocked token.
- * Comments are stripped from the RAW author bytes, NEVER after escape decoding:
- * the lexer forms a comment only from literal delimiter characters, so an
- * ESCAPED `\2f\2a` is two decoded code points inside a token, not a comment, and
- * must never be allowed to masquerade as one. (Stripping after decoding was
- * itself the bypass this fix closes: it let `\2f\2a url(evil) \2a\2f` decode into
- * comment delimiters wrapping a live `url(evil)`, then deleted that whole span —
- * erasing a fetch a real browser, which sees no comment there, performs.)
+ * The three tokens that decide where a CSS comment is: a comment, a string, and an
+ * escape outside a string. Comment delimiters inside a string are ordinary characters,
+ * and so is a `/`, `*` or quote after a backslash. A string ends at its quote or at an
+ * unescaped line break, and `\` before a line break (CR LF counts as one) continues it.
  */
-function stripCssComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+const CSS_COMMENT_STRING_OR_ESCAPE =
+  /\/\*(?:[\s\S]*?\*\/|[\s\S]*$)|"(?:\\(?:\r\n|[\s\S])|[^"\\\n\r\f])*"?|'(?:\\(?:\r\n|[\s\S])|[^'\\\n\r\f])*'?|\\[^\n\r\f]/g;
+
+/**
+ * Replaces CSS comments as a browser's CSS tokenizer finds them, as the FIRST step —
+ * before any escape decoding. A comment is formed only by literal delimiter characters
+ * outside a string, so an ESCAPED `\2f\2a` is two code points inside a token and must
+ * never be allowed to masquerade as one. Everything that is not certainly a comment
+ * stays in the text and is checked, also a comment without an end.
+ *
+ * Both mistakes have been a bypass: decoding first turned `\2f\2a url(evil) \2a\2f`
+ * into a comment and deleted the live `url(evil)`, and a plain search for the
+ * delimiters did the same to the rules between `content:"/*"` and `content:"*\/"`.
+ */
+function replaceCssComments(css: string, replacement: string): string {
+  return css.replace(CSS_COMMENT_STRING_OR_ESCAPE, (token) => (/^\/\*[\s\S]*\*\/$/.test(token) ? replacement : token));
 }
 
 /**
  * Decode CSS escape sequences per CSS Syntax Level 3 §4.3.7 "consume an escaped
  * code point": a backslash plus 1–6 hex digits is that code point, with a single
- * trailing whitespace consumed as the digit-run delimiter (NUL / surrogate /
- * out-of-range maps to U+FFFD); a backslash plus any other non-newline code
+ * trailing whitespace (CR LF counts as one) consumed as the digit-run delimiter (NUL /
+ * surrogate / out-of-range maps to U+FFFD); a backslash plus any other non-newline code
  * point is that literal character; a backslash before a newline or at
  * end-of-input is not a valid escape and contributes nothing that can complete a
  * blocked token. This decodes `\75rl(...)` to `url(...)`, `@\69mport` to
  * `@import`, and the literal-char escape form `\u\r\l(...)` to `url(...)`. It
- * does NOT touch comments — comment stripping already ran on the raw bytes (see
+ * does NOT touch comments — those were already replaced in the raw bytes (see
  * cssHasDangerousConstruct); decoding must never itself produce a comment that is
  * then deleted, or an escaped delimiter pair could erase a live token.
  */
 function decodeCssEscapes(css: string): string {
   return css.replace(
-    /\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\([^\n\r\f])/g,
+    /\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|\\([^\n\r\f])/g,
     (_m, hex: string | undefined, literal: string | undefined): string => {
       if (hex !== undefined) {
         let cp = parseInt(hex, 16);
@@ -186,35 +192,28 @@ function decodeCssEscapes(css: string): string {
 /**
  * True if author-supplied CSS (a `<style>` element's text or an inline `style`
  * attribute) contains a network-fetching / script-executing construct
- * (DANGEROUS_CSS_PATTERN, DANGEROUS_CSS_OVERLAY_PATTERN) a browser would act on. The check mirrors the CSS
- * tokenizer's ordering — comments lexed BEFORE escapes are processed — and tests
- * the blocklist against BOTH forms, blocking if EITHER matches:
- *   (a) the raw text with real CSS comments stripped — catches a literal
- *       `url(...)`/`@import`, and a token split by a real comment (`url` + `(`);
- *   (b) the escape-decoded form of that SAME comment-stripped text, with NO
- *       further comment stripping — catches `\75rl(...)`, `@\69mport`,
- *       `u\72l(...)`, while ensuring an escaped `\2f\2a ... \2a\2f` cannot decode
- *       into a comment that deletes the live token between the delimiters.
+ * (DANGEROUS_CSS_PATTERN, DANGEROUS_CSS_OVERLAY_PATTERN) a browser would act on.
+ * Comments are replaced BEFORE escapes are decoded, as the CSS tokenizer does, and the
+ * blocklist is tested against each of these forms, blocking if ANY matches:
+ *   - comments replaced by a space: what the browser sees, since a comment separates
+ *     tokens (`red/**\/image("…")` is two values);
+ *   - comments removed: a token split by a comment (`url` + `(`), which no browser
+ *     joins today, is blocked all the same;
+ *   - the escape-decoded text of both, with NO further comment handling — catches
+ *     `\75rl(...)`, `@\69mport`, `u\72l(...)`, while an escaped `\2f\2a ... \2a\2f`
+ *     cannot decode into a comment that hides the live token between the delimiters.
  *
- * Decoding in (b) rather than rejecting every backslash keeps legitimate escaped
- * CSS a hand-authored `htmlFile` may carry — `content:"\201C"` smart quotes, an
- * icon-font `content:"\f001"` — from being false-flagged: those decode to
- * ordinary characters that match nothing in the blocklist.
- *
- * This two-pass predicate replaces a single decode-then-strip "normalize" helper:
- * collapsing to one normalized string had to choose a decode/strip order, and
- * decode-then-strip let the escaped-comment span above erase its own payload
- * before the blocklist ever saw it (#587 follow-up).
+ * Decoding rather than rejecting every backslash keeps legitimate escaped CSS a
+ * hand-authored `htmlFile` may carry — `content:"\201C"` smart quotes, an icon-font
+ * `content:"\f001"` — from being false-flagged: those decode to ordinary characters
+ * that match nothing in the blocklist. The text of strings is checked too, so
+ * `content:"url("` is blocked although it fetches nothing.
  */
 export function cssHasDangerousConstruct(css: string): boolean {
-  const commentStripped = stripCssComments(css);
-  const decoded = decodeCssEscapes(commentStripped);
-  for (const pattern of [DANGEROUS_CSS_PATTERN, DANGEROUS_CSS_OVERLAY_PATTERN]) {
-    if (pattern.test(commentStripped) || pattern.test(decoded)) {
-      return true;
-    }
-  }
-  return false;
+  return [' ', '']
+    .map((replacement) => replaceCssComments(css, replacement))
+    .flatMap((text) => [text, decodeCssEscapes(text)])
+    .some((text) => DANGEROUS_CSS_PATTERN.test(text) || DANGEROUS_CSS_OVERLAY_PATTERN.test(text));
 }
 
 /**

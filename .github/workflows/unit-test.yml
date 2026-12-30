@@ -55,6 +55,11 @@ jobs:
         run: node scripts/check-versions.js
       - name: Validate task list consistency
         run: node scripts/check-task-list.js
+      - name: Validate the settable-variable allowlists
+        # Fails when a task sets, or documents, an output variable that its own
+        # restrictions.settableVariables list does not allow: the agent drops it
+        # and the task still succeeds (#1391).
+        run: node scripts/check-settable-variables.js
       - name: Validate WIF audience parity across the setup guides
         run: node scripts/check-wif-audience-parity.js
       - name: Validate WIF-capable service connections require no credential field
@@ -76,6 +81,8 @@ jobs:
         run: node scripts/test-bump-minor-versions.js
       - name: Self-test check-task-list.js
         run: node scripts/test-check-task-list.js
+      - name: Self-test check-settable-variables.js
+        run: node scripts/test-check-settable-variables.js
       - name: Self-test check-yaml-examples.js
         run: node scripts/test-check-yaml-examples.js
       - name: Self-test check-wif-connection-fields.js

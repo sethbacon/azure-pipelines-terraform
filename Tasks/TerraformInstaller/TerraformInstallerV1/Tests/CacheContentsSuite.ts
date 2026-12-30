@@ -82,7 +82,9 @@ export function cacheContentsSuite({ tool, inputs: ownInputs, install, raw }: In
             fs.writeFileSync(`${folder}.complete`, '');
         }
 
-        const isMarked = (exe: string) => toolIntegrity.verifyCachedTool(folder, exe, tool);
+        const isMarked = (exe: string) => toolIntegrity.verifyCachedTool(folder, exe, tool, {
+            source: `registry:https://registry.example.com ${tool}`, signatureRequired: false,
+        });
         const cached = () => fs.readdirSync(folder).sort();
         const filesOf = (...names: string[]) => names.sort();
 

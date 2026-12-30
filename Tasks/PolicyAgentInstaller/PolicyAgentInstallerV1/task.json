@@ -115,7 +115,7 @@
             "label": "Require checksum verification",
             "defaultValue": "true",
             "required": false,
-            "helpMarkDown": "When enabled (default), fail if a SHA256 checksum is not available for the requested version/platform. Note: OPA (and any mirror source) publishes no GPG/cosign signature here, so this checksum is a same-origin transport-integrity check, not independent-authenticity verification (see SECURITY.md). Also controls tool-cache re-verification on persistent/self-hosted agents: when enabled, a cached tool that carries no local integrity marker (cached by an older installer version, or by a job that ran with verification disabled) is re-downloaded and re-verified before use, degrading to a warning only when the source is unreachable (offline/air-gapped agents keep working). Avoid mixing requireChecksum values across jobs that share an agent's tool cache."
+            "helpMarkDown": "When enabled (default), fail if a SHA256 checksum is not available for the requested version/platform. Note: OPA (and any mirror source) publishes no GPG/cosign signature here, so this checksum is a same-origin transport-integrity check, not independent-authenticity verification (see SECURITY.md). Also controls tool-cache re-verification on persistent/self-hosted agents: when enabled, a cached tool whose local integrity marker does not show the verification this job requires (cached by an older installer version, by a job that required less, or from another source) is re-downloaded and re-verified before use, degrading to a warning only when the source is unreachable (offline/air-gapped agents keep working). Avoid mixing requireChecksum values across jobs that share an agent's tool cache."
         },
         {
             "name": "requireOnlineReverification",
@@ -123,7 +123,7 @@
             "label": "Fail closed if an unmarked cache entry cannot be re-verified online",
             "defaultValue": "false",
             "required": false,
-            "helpMarkDown": "When enabled, a tool-cache hit that has no local integrity marker and requires online re-verification (requireChecksum=true) FAILS the task if the configured source cannot be reached to re-verify, instead of degrading to a warning and using the unverified cached binary. Default (false) preserves the availability-first behavior that keeps offline/air-gapped cache reuse working. Enable on shared persistent self-hosted agents where you prefer an availability loss over trusting a cache entry an earlier job may have populated without verification. Has no effect when requireChecksum is false (re-verification is skipped) or on a cache entry that already carries an integrity marker (verified locally, offline)."
+            "helpMarkDown": "When enabled, a tool-cache hit that needs online re-verification (requireChecksum=true, and its local integrity marker does not show the verification this job requires) FAILS the task if the configured source cannot be reached to re-verify, instead of degrading to a warning and using the unverified cached binary. Default (false) preserves the availability-first behavior that keeps offline/air-gapped cache reuse working. Enable on shared persistent self-hosted agents where you prefer an availability loss over trusting a cache entry an earlier job may have populated without verification. Has no effect when requireChecksum is false (re-verification is skipped) or on a cache entry whose integrity marker is sufficient (verified locally, offline)."
         },
         {
             "name": "forceOnlineReverification",
@@ -131,7 +131,7 @@
             "label": "Always re-verify a cache hit online, even when its local integrity marker is valid",
             "defaultValue": "false",
             "required": false,
-            "helpMarkDown": "requireOnlineReverification (above) only governs a cache entry that has NO local integrity marker. This input covers the entry it does not: the local marker lives in the same tool cache as the executable it protects, so it cannot distinguish a genuinely untampered cache from one where both the binary and its marker were rewritten together by the same agent-account write access. When enabled, every cache hit is re-downloaded and re-verified against the configured source and compared byte-for-byte to the cached copy, regardless of whether the local marker passes. Default (false) trusts a valid marker without a network round-trip, which is the intended performance benefit of caching at all. Enable on agents where that co-located marker is not an acceptable trust boundary on its own. The task FAILS if the source cannot be reached, whatever requireOnlineReverification says. Has no effect when requireChecksum is false (re-verification is skipped entirely)."
+            "helpMarkDown": "requireOnlineReverification (above) only governs a cache entry whose local integrity marker is missing or not sufficient for this job. This input covers the entry it does not: the local marker lives in the same tool cache as the executable it protects, so it cannot distinguish a genuinely untampered cache from one where both the binary and its marker were rewritten together by the same agent-account write access. When enabled, every cache hit is re-downloaded and re-verified against the configured source and compared byte-for-byte to the cached copy, regardless of whether the local marker passes. Default (false) trusts a valid marker without a network round-trip, which is the intended performance benefit of caching at all. Enable on agents where that co-located marker is not an acceptable trust boundary on its own. The task FAILS if the source cannot be reached, whatever requireOnlineReverification says. Has no effect when requireChecksum is false (re-verification is skipped entirely)."
         }
     ],
     "restrictions": {
@@ -142,6 +142,7 @@
             "allowed": [
                 "policyAgentLocation",
                 "policyAgentDownloadedFrom",
+                "TF_POLICY_PLUGIN",
                 "PATH"
             ]
         }
@@ -187,7 +188,7 @@
         "MirrorDownloadHostNotAllowed": "Mirror download host '%s' is not in mirrorAllowedHosts: %s",
         "GpgVerificationSkippedChecksumOnly": "GPG signature verification for this install was permitted to be skipped (see the prior warning); the archive's integrity is anchored only to its SHA256 checksum, not to HashiCorp's pinned signing key. Set 'requireGpgSignature' to true to require a verified signature.",
         "CachedToolVerificationFailed": "Cached %s failed integrity re-verification (stored: %s, actual: %s). The cached copy may have been tampered with or corrupted since it was last verified; clear the tool cache for this version and re-run to force a fresh, verified download.",
-        "ReverifyingCachedTool": "Cache hit for %s has no stored integrity marker (cached by an earlier version of this task, or with checksum verification disabled). Re-downloading the release to re-verify the cached executable; set requireChecksum to false to skip this.",
+        "ReverifyingCachedTool": "Cache hit for %s has no stored integrity marker that shows the verification this job requires (it was cached by an earlier version of this task, by a job that required less, or from another source). Re-downloading the release to re-verify the cached executable; set requireChecksum to false to skip this.",
         "ForcingOnlineReverification": "Cache hit for %s has a valid local integrity marker, but forceOnlineReverification is enabled. Re-downloading the release to re-verify online rather than trusting the marker; set requireChecksum to false to skip this.",
         "CachedToolReverificationUnavailable": "Could not re-verify cached %s: %s. Proceeding with the cached executable — expected for offline/air-gapped agents; set requireChecksum to false to skip the attempt and silence this warning.",
         "CachedToolReverificationSourceUnreachable": "Could not re-verify cached %s: %s. requireOnlineReverification or forceOnlineReverification is enabled, so the task fails rather than trusting the cache entry. Ensure the configured source is reachable, or disable both inputs to fall back to using the cached executable with a warning.",

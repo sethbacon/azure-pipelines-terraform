@@ -955,14 +955,14 @@ describe('TerraformDriftReport completeness markers (#950)', function () {
     // have POSTed and the summary artifact it wrote. The two are the same object
     // in src/index.ts, and #950 dropped the markers from both; asserting only one
     // would pass on a refactor that split them.
-    async function runCase(name: string): Promise<{ posted: Posted; artifact: Posted; tr: ttm.MockTestRunner }> {
+    async function runCase(name: string, succeeds = true): Promise<{ posted: Posted; artifact: Posted; tr: ttm.MockTestRunner }> {
         const postedFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tdr-posted-')), 'posted.json');
         process.env['TDR_MARKER_CASE'] = name;
         process.env['TDR_MARKER_POSTED'] = postedFile;
         try {
             const tr = new ttm.MockTestRunner(path.join(__dirname, 'DriftReportCompletenessMarkers.js'));
             await tr.runAsync();
-            assert(tr.succeeded, `task should have succeeded for case ${name}: ${tr.stdout}\n${tr.stderr}`);
+            assert.strictEqual(tr.succeeded, succeeds, `unexpected result for case ${name}: ${tr.stdout}\n${tr.stderr}`);
             assert(fs.existsSync(postedFile), `no callback body was captured for case ${name}: ${tr.stdout}`);
             const posted = JSON.parse(fs.readFileSync(postedFile, 'utf-8')) as Posted;
 
@@ -982,7 +982,7 @@ describe('TerraformDriftReport completeness markers (#950)', function () {
     // separating "we checked and it was clean" from "we never finished
     // checking", and the receiver resolved the record on both until it arrived.
     it('an unreadable document is POSTed as unparseable, not as clean', async () => {
-        const { posted, artifact } = await runCase('unreadable');
+        const { posted, artifact } = await runCase('unreadable', false);
         assert.strictEqual(posted.unparseable, true, 'unparseable must travel');
         assert.deepStrictEqual(
             [posted.added, posted.changed, posted.destroyed, posted.drifted],
@@ -990,6 +990,27 @@ describe('TerraformDriftReport completeness markers (#950)', function () {
             'an unreadable document is otherwise indistinguishable from a clean one',
         );
         assert.strictEqual(artifact.unparseable, true, 'the on-agent summary artifact must carry it too');
+    });
+
+    // On the agent the same zero counts must not read as "no drift" either: the
+    // step fails, and no count is set for a later condition to read.
+    for (const name of ['unreadable', 'state', 'badChanges']) {
+        it(`a document that is not a plan fails the step without reporting counts (${name})`, async () => {
+            const { posted, tr } = await runCase(name, false);
+            assert.strictEqual(posted.unparseable, true);
+            assert(tr.errorIssues.some((e) => /PlanFileNotAPlan|not a Terraform plan/.test(e)), `expected the not-a-plan error: ${tr.errorIssues}`);
+            for (const variable of ['driftDetected', 'addedCount', 'changedCount', 'destroyedCount', 'sarifFilePath']) {
+                assert(!tr.stdout.includes(`variable=${variable};`), `${variable} must not be set: ${tr.stdout}`);
+            }
+            assert(!/DriftSummary|Drift detected: false/i.test(tr.stdout), `no drift summary may be printed: ${tr.stdout}`);
+        });
+    }
+
+    it('a plan of a configuration without resources is a clean plan, not an unreadable one', async () => {
+        const { posted, artifact, tr } = await runCase('planWithoutResources');
+        assert.strictEqual(posted.unparseable, false);
+        assert.strictEqual(artifact.unparseable, false);
+        assert(/variable=driftDetected;[^\]]*\]false/.test(tr.stdout), `driftDetected should be false: ${tr.stdout}`);
     });
 
     // Positive control. A hardcoded `unparseable: true` satisfies the assertion

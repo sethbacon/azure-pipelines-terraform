@@ -1,4 +1,5 @@
 import { snRequest, withRetry, nonIdempotentCreateRetryError } from './servicenow-http';
+import { toSingleLogLine } from './log-markers';
 import tasks = require('azure-pipelines-task-lib/task');
 
 // A Map (not an object literal) so workflowState='__proto__'/'constructor'/etc.
@@ -65,7 +66,7 @@ function assertArticleResult(result: unknown, context: string): asserts result i
  * retry rationale (applied correctly to the mutating calls below).
  */
 function logRetry(message: string): void {
-    console.log(`[WARN] ${message}`);
+    console.log(toSingleLogLine(`[WARN] ${message}`));
 }
 
 /**
@@ -223,7 +224,7 @@ export async function createKnowledgeArticle(
     }
 
     const response = await withRetry(() => snRequest('POST', url, { headers, body: payload }), {
-        log: (message) => console.log(`[WARN] ${message}`),
+        log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
         // Audit id18 (2026-07-20): this create is non-idempotent -- do not retry
         // an ambiguous transport failure (the server may have already created the
         // article and only the response was lost), only a definitive 5xx/429.
@@ -274,7 +275,7 @@ export async function updateKnowledgeArticle(
                 payload['meta_description'] = withSentinelLine(existing.meta_description, sentinel);
             }
             marking = true;
-            console.log(`[INFO] Stamping wiki-source sentinel on article ${articleId}`);
+            console.log(toSingleLogLine(`[INFO] Stamping wiki-source sentinel on article ${articleId}`));
         }
     }
 
@@ -299,7 +300,7 @@ export async function updateKnowledgeArticle(
     }
 
     const response = await withRetry(() => snRequest('PATCH', url, { headers, body: payload }), {
-        log: (message) => console.log(`[WARN] ${message}`),
+        log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
     });
     assertArticleResult(response.data.result, articleId);
     if (marking && sourceKey) warnIfSourceKeyNotStored(response.data.result, sourceKey);
@@ -320,7 +321,7 @@ export async function updateArticleBody(
     // '/', '?', or '#' could otherwise alter the effective REST path/query.
     const url = `${baseUrl(instance)}/api/now/table/kb_knowledge/${encodeURIComponent(articleId)}`;
     const response = await withRetry(() => snRequest('PATCH', url, { headers, body: { text } }), {
-        log: (message) => console.log(`[WARN] ${message}`),
+        log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
     });
     assertArticleResult(response.data.result, articleId);
 }
@@ -354,7 +355,7 @@ export async function changeWorkflowState(
         headers,
         body: { workflow_state: STATE_VALUE_MAP.get(workflowState) ?? workflowState },
     }), {
-        log: (message) => console.log(`[WARN] ${message}`),
+        log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
     });
     assertArticleResult(response.data.result, articleId);
     return response.data.result;
