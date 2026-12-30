@@ -2,7 +2,8 @@ import { TempFileManager } from './temp-file-manager';
 import { replaceSecretFile, writeSecretFile } from '@4cloudguru/pipeline-task-ado';
 import { DigestBuildMeta } from './results/digest-common';
 import { Digest } from './results/digest-schema';
-import { serializeDigest, maskHasSensitiveLeaf } from './results/redact';
+import { serializeDigest } from './results/redact';
+import { scanSensitiveValues, SensitiveScan } from './results/sensitive-scan';
 import { buildApplyDigest, ApplyDigestOptions, parseNdjsonLines } from './results/apply-digest';
 import { scrubSecrets } from './results/secret-scrub';
 import { PolicyEvent, buildPolicyCases, renderPolicyJUnit, summarizePolicyCases } from './policy-results';
@@ -40,6 +41,9 @@ export function relativeWorkingDirectoryForDigest(workingDirectory: string): str
     if (!workingDirectory || path.isAbsolute(workingDirectory)) return undefined;
     return workingDirectory;
 }
+
+/** What {@link ResultsPublisher.warnIfSensitiveOutputs} could establish about a document. */
+export type SensitiveCheckResult = 'sensitive' | 'clean' | 'unchecked';
 
 /** Sanity bound on any value handed to tasks.setVariable(). */
 const OUTPUT_VAR_MAX_LENGTH = 1024;
@@ -326,7 +330,8 @@ export class ResultsPublisher {
             // Surface it at warning (visible by default), matching the sibling
             // detectDestroyChanges / warnIfSensitiveOutputs handlers rather than the
             // System.Debug-only visibility this previously had.
-            tasks.warning(`Could not parse terraform output as JSON for pipeline variables; no TF_OUT_* variables were set: ${err}`);
+            const reason = err instanceof SyntaxError ? 'it is not valid JSON' : String(err);
+            tasks.warning(`Could not read terraform output for pipeline variables; no TF_OUT_* variables were set: ${reason}`);
         }
     }
 
@@ -343,18 +348,24 @@ export class ResultsPublisher {
             if (hasDestroy) {
                 tasks.warning("Terraform plan contains resource deletions. Review carefully before applying.");
             }
-        } catch (err) {
-            tasks.warning(`Could not parse terraform show output for destroy-change detection; the deletion safety warning did not run: ${err}`);
+        } catch {
+            // The parser's message quotes the text it failed on, so it is left out here
+            // and in the two checks of the `output` command.
+            tasks.warning('Could not parse terraform show output for destroy-change detection; the deletion safety warning did not run.');
         }
     }
 
     /**
-     * Detects `sensitive = true` outputs (and resource attributes) in a
-     * `terraform show -json` plan. Warns by default; when the opt-in
-     * `failOnSensitiveOutputs` input is set, sensitive *outputs* instead fail
-     * the task (#488). Sensitive resource *attributes* stay warning-only even
-     * in strict mode: nearly every real plan carries some, so failing on them
-     * would make the strict mode unusable.
+     * Checks a Terraform JSON document for values marked `sensitive = true`
+     * before it is printed or left on disk. `terraform show -json` prints a plan
+     * or the current state, and `customCommand: output` prints an output map; see
+     * scanSensitiveValues for where each one carries its marks.
+     *
+     * Warns by default; when the opt-in `failOnSensitiveOutputs` input is set,
+     * sensitive *outputs* fail the task instead (#488). Sensitive resource
+     * attributes and input variables stay warning-only even in strict mode:
+     * nearly every real plan or state carries some, so failing on them would make
+     * the strict mode unusable.
      *
      * `filePath` is the just-written output file for the `outputTo=file`
      * branch (registered for end-of-step deletion before a strict failure so
@@ -363,67 +374,65 @@ export class ResultsPublisher {
      * there, and the caller is expected to invoke this BEFORE echoing the
      * captured stdout, so a strict failure throws before anything reaches the
      * console at all rather than merely warning after the fact.
+     *
+     * A document this task cannot read is reported as 'unchecked', never as
+     * 'clean'. With `failWhenUnchecked` the strict mode fails on one, because it
+     * cannot tell that no sensitive output is in there. `custom` does not ask for
+     * that: `plan -json` and a single `output -json <name>` legitimately print
+     * something else.
      */
-    warnIfSensitiveOutputs(jsonOutput: string, filePath: string | undefined): boolean {
-        let plan: { planned_values?: { outputs?: unknown }, resource_changes?: unknown };
+    warnIfSensitiveOutputs(jsonOutput: string, filePath: string | undefined, failWhenUnchecked: boolean): SensitiveCheckResult {
+        if (!jsonOutput.trim()) {
+            tasks.warning('Terraform printed no JSON, so there was nothing to check for sensitive values.');
+            return 'clean';
+        }
+        const strict = tasks.getBoolInput('failOnSensitiveOutputs', false);
+        const where = filePath ? 'file' : 'console';
+
+        let scan: SensitiveScan;
         try {
-            plan = JSON.parse(jsonOutput);
-        } catch (error) {
-            tasks.warning(`Could not parse terraform plan for sensitive-output detection; the sensitive-value safety warning did not run: ${String(error)}`);
-            return false;
+            scan = scanSensitiveValues(JSON.parse(jsonOutput));
+        } catch {
+            // The parser's message quotes the text it failed on, which is the text
+            // this check exists for, so it is not repeated here.
+            scan = { kind: 'unknown', outputs: [], variables: [], resourceCount: 0 };
         }
 
-        // #802: track whether the plan carries ANY sensitive content (outputs or
-        // resource attributes) so the show() outputTo=file path can auto-register
-        // the just-written file for scrub+delete, mirroring output()'s #650 handling.
-        let sensitive = false;
-
-        // Check for sensitive values in planned_values outputs. maskHasSensitiveLeaf
-        // shares its "mask === true at any depth" predicate with the WP-1 redaction
-        // core (design §5.2.7) so this detection cannot silently drift from what the
-        // structured digest actually redacts.
-        const outputs = plan?.planned_values?.outputs;
-        if (outputs && typeof outputs === 'object') {
-            const sensitiveKeys = Object.entries(outputs)
-                .filter(([, v]) => maskHasSensitiveLeaf((v as { sensitive?: unknown }).sensitive))
-                .map(([k]) => k);
-            if (sensitiveKeys.length > 0) {
-                sensitive = true;
-                if (tasks.getBoolInput('failOnSensitiveOutputs', false)) {
-                    if (filePath) {
-                        this.tempFileManager.track(filePath);
-                        throw new Error(tasks.loc('ShowSensitiveOutputsStrictFailure', filePath, sensitiveKeys.length, sensitiveKeys.join(', ')));
-                    }
-                    throw new Error(tasks.loc('ShowSensitiveOutputsConsoleStrictFailure', sensitiveKeys.length, sensitiveKeys.join(', ')));
-                }
+        if (scan.kind === 'unknown') {
+            if (strict && failWhenUnchecked) {
                 if (filePath) {
-                    tasks.warning(`Terraform plan output file contains ${sensitiveKeys.length} sensitive output(s): ${sensitiveKeys.join(', ')}. Ensure this file is not published as a pipeline artifact.`);
-                } else {
-                    tasks.warning(`Terraform show -json output printed to the console contains ${sensitiveKeys.length} sensitive output(s): ${sensitiveKeys.join(', ')}. This build log may be retained and is readable by anyone with pipeline read access.`);
+                    this.tempFileManager.track(filePath);
+                    throw new Error(tasks.loc('ShowUncheckedOutputStrictFailure', filePath));
                 }
+                throw new Error(tasks.loc('ShowUncheckedOutputConsoleStrictFailure'));
+            }
+            tasks.warning(`Could not check the Terraform JSON output for sensitive values: it is not a plan, a state or an output map. The ${where} output may contain unredacted secrets.`);
+            return 'unchecked';
+        }
+
+        if (scan.outputs.length > 0) {
+            const names = scan.outputs.join(', ');
+            if (strict) {
+                if (filePath) {
+                    this.tempFileManager.track(filePath);
+                    throw new Error(tasks.loc('ShowSensitiveOutputsStrictFailure', filePath, scan.outputs.length, names));
+                }
+                throw new Error(tasks.loc('ShowSensitiveOutputsConsoleStrictFailure', scan.outputs.length, names));
+            }
+            if (filePath) {
+                tasks.warning(`Terraform JSON output file contains ${scan.outputs.length} sensitive output(s): ${names}. Ensure this file is not published as a pipeline artifact.`);
+            } else {
+                tasks.warning(`Terraform show -json output printed to the console contains ${scan.outputs.length} sensitive output(s): ${names}. This build log may be retained and is readable by anyone with pipeline read access.`);
             }
         }
-
-        // Check for sensitive attributes in resource changes. Recursive (via
-        // maskHasSensitiveLeaf) so sensitivity nested under an object/array mask is
-        // caught too, not just a top-level `{key: true}` entry -- the previous
-        // one-level-only scan could miss it.
-        const resourceChanges = plan?.resource_changes;
-        if (Array.isArray(resourceChanges)) {
-            const sensitiveResources = resourceChanges.filter((rc: { change?: { after_sensitive?: unknown } }) =>
-                maskHasSensitiveLeaf(rc.change?.after_sensitive)
-            );
-            if (sensitiveResources.length > 0) {
-                sensitive = true;
-                if (filePath) {
-                    tasks.warning(`Terraform plan contains ${sensitiveResources.length} resource(s) with sensitive attributes. The output file may contain unredacted secrets.`);
-                } else {
-                    tasks.warning(`Terraform plan contains ${sensitiveResources.length} resource(s) with sensitive attributes. The console output may contain unredacted secrets.`);
-                }
-            }
+        if (scan.resourceCount > 0) {
+            tasks.warning(`Terraform ${scan.kind} contains ${scan.resourceCount} resource(s) with sensitive attributes. The ${where} output may contain unredacted secrets.`);
+        }
+        if (scan.variables.length > 0) {
+            tasks.warning(`Terraform plan contains the value of ${scan.variables.length} sensitive variable(s): ${scan.variables.join(', ')}. The ${where} output may contain unredacted secrets.`);
         }
 
-        return sensitive;
+        return scan.outputs.length > 0 || scan.resourceCount > 0 || scan.variables.length > 0 ? 'sensitive' : 'clean';
     }
 
     /**
@@ -451,12 +460,12 @@ export class ResultsPublisher {
         let outputs: unknown;
         try {
             outputs = JSON.parse(jsonOutput);
-        } catch (error) {
+        } catch {
             // #783: escalate from debug to warning so a failed sensitivity check is
             // visible by default, matching the sibling warnIfSensitiveOutputs /
             // detectDestroyChanges handlers -- an unparseable output means this
             // safety check silently did not run over a file that may hold secrets.
-            tasks.warning(`Could not parse terraform output as JSON for sensitive-output detection; the sensitive-value safety warning did not run: ${error}`);
+            tasks.warning('Could not parse terraform output as JSON for sensitive-output detection; the sensitive-value safety warning did not run.');
             return false;
         }
         if (!outputs || typeof outputs !== 'object') return false;

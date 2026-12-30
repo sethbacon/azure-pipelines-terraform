@@ -112,6 +112,7 @@ import './results/Phase5GoldenFixturesL0';
 // Direct unit tests for maskHasSensitiveLeaf, the shared sensitivity predicate
 // warnIfSensitiveOutputs was rerouted onto (design §5.2.7, WP-2).
 import './MaskHasSensitiveLeafL0';
+import './SensitiveScanL0';
 // End-to-end coverage for index.ts's SIGTERM/SIGINT registration: emergency
 // cleanup runs, then the signal is re-raised (#758).
 import './SignalHandlerL0';
@@ -2416,6 +2417,10 @@ describe('Terraform Test Suite', function () {
             assert(
                 tr.warningIssues.some((w) => w.includes('sensitive-value safety warning did not run')),
                 'warnIfSensitiveOutputFile parse failure should surface a warning (not debug-only). warnings: ' + tr.warningIssues,
+            );
+            assert(
+                !tr.warningIssues.some((w) => w.includes('this is not valid')),
+                'a warning must not quote the output it could not parse, which may hold a secret. warnings: ' + tr.warningIssues,
             );
         }, tr);
         fs.rmSync(path.join(os.tmpdir(), 'tf-output-malformed-json-warns-agenttemp'), { recursive: true, force: true });

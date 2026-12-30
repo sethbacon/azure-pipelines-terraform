@@ -486,6 +486,21 @@ export abstract class BaseTerraformCommandHandler {
         return result!;
     }
 
+    /**
+     * Registers a `show`/`custom` output file that holds sensitive values for
+     * scrub+delete when the step ends, mirroring output()'s #650 handling.
+     * `cleanupShowFileIfSensitive` (default true) is the opt-out for a file that a
+     * later step in the SAME job still has to read; it is then removed only on a
+     * cancellation, where no legitimate reader remains.
+     */
+    private cleanUpSensitiveFile(filePath: string): void {
+        if (tasks.getBoolInput('cleanupShowFileIfSensitive', false)) {
+            this.tempFileManager.track(filePath);
+        } else {
+            this.tempFileManager.trackEmergencyOnly(filePath);
+        }
+    }
+
     public async show(): Promise<number> {
         const outputTo = tasks.getInput("outputTo");
         const outputFormat = tasks.getInput("outputFormat");
@@ -518,7 +533,7 @@ export abstract class BaseTerraformCommandHandler {
                 cwd: showCommand.workingDirectory,
             });
             if (outputFormat === "json") {
-                this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, undefined);
+                this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, undefined, true);
             }
             // #869: route through echoSafeConsoleLine, same as plan()/apply() --
             // captured show output can carry provider/module/remote-state text, and
@@ -561,23 +576,14 @@ export abstract class BaseTerraformCommandHandler {
             // Detect destroy changes in JSON plan output
             if (outputFormat === "json") {
                 this.resultsPublisher.detectDestroyChanges(commandOutput.stdout);
-                const hasSensitive = this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, showFilePath);
+                const check = this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, showFilePath, true);
                 // #802: a `show -json` file lands at the operator-chosen `filename`
                 // (by default inside the working directory, unlike output()'s
                 // Agent.TempDirectory temp file), so a "publish the working directory"
-                // artifact step could sweep up its cleartext sensitive values. Mirror
-                // output()'s #650 handling: when the file contains sensitive content,
-                // auto-register it for NORMAL-completion scrub+delete
-                // (cleanupShowFileIfSensitive, default true) unless the operator opts
-                // out because a downstream step in the SAME job still needs to read
-                // it -- in which case it still gets the emergency-only scrub+delete on
-                // a cancellation, where no legitimate downstream reader remains.
-                if (hasSensitive) {
-                    if (tasks.getBoolInput('cleanupShowFileIfSensitive', false)) {
-                        this.tempFileManager.track(showFilePath);
-                    } else {
-                        this.tempFileManager.trackEmergencyOnly(showFilePath);
-                    }
+                // artifact step could sweep up its cleartext sensitive values. A
+                // document that could not be checked is handled like a sensitive one.
+                if (check !== 'clean') {
+                    this.cleanUpSensitiveFile(showFilePath);
                 }
             }
 
@@ -1015,15 +1021,14 @@ export abstract class BaseTerraformCommandHandler {
                 // #868: customCommand is free-form, so its output shape is unknown --
                 // only attempt sensitive-value detection when the operator's own
                 // commandOptions requested -json (mirrors show()'s outputFormat==="json"
-                // gate; custom has no outputFormat input of its own). Always register
-                // the file for cleanup -- normal-completion when sensitive (no dedicated
-                // cleanupCustomFile* opt-out exists, so this defaults to the safer
-                // path), emergency-only otherwise -- since neither collection was ever
-                // populated for this branch before.
-                const hasSensitive = commandOptionsContainsJsonFlag(commandOptions) &&
-                    this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, customFilePath);
-                if (hasSensitive) {
-                    this.tempFileManager.track(customFilePath);
+                // gate; custom has no outputFormat input of its own). The file is
+                // always registered for cleanup: at normal completion when it holds
+                // sensitive values (unless opted out), otherwise only on a cancellation.
+                // A document that could not be checked is kept, with a warning: plenty
+                // of `-json` commands print something that is not a plan or a state.
+                if (commandOptionsContainsJsonFlag(commandOptions) &&
+                    this.resultsPublisher.warnIfSensitiveOutputs(commandOutput.stdout, customFilePath, false) === 'sensitive') {
+                    this.cleanUpSensitiveFile(customFilePath);
                 } else {
                     this.tempFileManager.trackEmergencyOnly(customFilePath);
                 }
