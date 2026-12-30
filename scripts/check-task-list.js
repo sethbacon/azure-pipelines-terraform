@@ -36,6 +36,11 @@
 // is composed into build/, and azure-devops-extension.json decides what tfx
 // then packages from it. checkRootFilesArePackaged() asserts that every root
 // file the first copies is named by the second.
+//
+// README.md is the reference users read for a task's inputs, and it is written
+// by hand as well. checkReadmeNamesEveryInput() asserts that the section of each
+// task names every input its task.json declares: seven inputs, among them two
+// that make cache verification stricter, had been missing from it.
 
 const fs = require('fs');
 const path = require('path');
@@ -241,6 +246,39 @@ function checkRootFilesArePackaged() {
     return false;
 }
 
+// README.md: the section of a task runs from its `### `Name@Major`` heading to the
+// next heading of the same or a higher level. An input counts as documented when
+// the section names it as `input`, in a table row or in a sentence.
+function checkReadmeNamesEveryInput(taskDirs) {
+    const readme = readText('README.md');
+    let ok = true;
+    let inputs = 0;
+    for (const dir of taskDirs) {
+        const task = JSON.parse(readText(`${dir}/task.json`));
+        const heading = `### \`${task.name}@${task.version.Major}\``;
+        const start = readme.indexOf(`\n${heading}`);
+        if (start < 0) {
+            console.error(`FAIL: README.md has no section '${heading}' for ${dir}.`);
+            ok = false;
+            continue;
+        }
+        const rest = readme.slice(start + 1 + heading.length);
+        const end = rest.search(/^#{2,3} /m);
+        const section = end < 0 ? rest : rest.slice(0, end);
+        const names = (task.inputs || []).map((i) => i.name);
+        inputs += names.length;
+        const missing = names.filter((n) => !section.includes(`\`${n}\``));
+        if (missing.length > 0) {
+            console.error(`FAIL: README.md's section '${heading}' does not name these inputs: ${JSON.stringify(missing)}`);
+            ok = false;
+        }
+    }
+    if (ok) {
+        console.log(`OK: README.md names every input of every task (${inputs} inputs).`);
+    }
+    return ok;
+}
+
 function setsEqual(a, b) {
     if (a.length !== b.length) return false;
     return a.every((v, i) => v === b[i]);
@@ -279,6 +317,10 @@ if (!checkSbomAttestParity()) {
 }
 
 if (!checkRootFilesArePackaged()) {
+    hasError = true;
+}
+
+if (!checkReadmeNamesEveryInput(canonical)) {
     hasError = true;
 }
 

@@ -3,8 +3,8 @@
 
 ### Overview
 
-The Terraform Tool Installer task acquires a specified version of [Terraform](https://www.terraform.io/) from the Internet or the tools cache and prepends it to the PATH of the Azure Pipelines Agent (hosted or private). Use this task to change the version of Terraform used in subsequent tasks like [Terraform](https://aka.ms/AAf0uqr).
-Adding this task before the [Terraform task](https://aka.ms/AAf0uqr) in a build definition ensures you are using that task with the right Terraform version.
+The Terraform Tool Installer task acquires a specified version of [Terraform](https://www.terraform.io/) from the Internet or the tools cache and prepends it to the PATH of the Azure Pipelines Agent (hosted or private). Use this task to change the version of Terraform used in subsequent tasks like [`PipelineTerraformTask@5`](https://github.com/sethbacon/azure-pipelines-terraform#readme).
+Adding this task before `PipelineTerraformTask@5` in a pipeline ensures you are using that task with the right Terraform version.
 
 
 ### Contact Information
@@ -76,10 +76,10 @@ Setting `cosignSource: ambient` removes the cosign asset download; it does not r
 * **Terraform location:** This variable can be used to refer to the location of the terraform binary that was installed on the agent in subsequent tasks.
 
 ### Example Task Usage
-Below is a basic example usage of a few commands within the TerraformInstaller task.
+Below is a basic example of the task. [README.md](https://github.com/sethbacon/azure-pipelines-terraform#pipelineterraforminstaller1--terraform-tool-installer) lists every input, and [yaml-examples.md](https://github.com/sethbacon/azure-pipelines-terraform/blob/main/docs/yaml-examples.md) has more examples.
 
 ```yaml
-- task: TerraformInstaller@1
+- task: PipelineTerraformInstaller@1
   displayName: Install Terraform 1.5.7
   inputs:
     terraformVersion: 1.5.7

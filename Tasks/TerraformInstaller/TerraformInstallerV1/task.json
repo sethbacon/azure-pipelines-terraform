@@ -96,7 +96,7 @@
             "defaultValue": "",
             "required": false,
             "visibleRule": "downloadSource = mirror",
-            "helpMarkDown": "Optional comma- or newline-separated allowlist of hostnames the mirror download is permitted to use (e.g. mirror.example.com, or *.internal.example.com to allow any subdomain). When empty (default), a mirror host that is a private/link-local address (e.g. the cloud metadata service) is refused. Set this to explicitly allow a legitimate private/internal mirror -- including one on a private IP -- for an air-gapped or otherwise network-isolated environment."
+            "helpMarkDown": "Optional comma- or newline-separated allowlist of hostnames the mirror download is permitted to use (e.g. mirror.example.com, or *.internal.example.com for every host one level below internal.example.com). When empty (default), a mirror host that is a private/link-local address (e.g. the cloud metadata service) is refused. Set this to explicitly allow a legitimate private/internal mirror -- including one on a private IP -- for an air-gapped or otherwise network-isolated environment."
         },
         {
             "name": "requireGpgSignature",
