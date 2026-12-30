@@ -51,8 +51,8 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
         assert(text.includes(attached!.shows), `the digest should show ${attached!.shows}: ${text}`);
         assert(!text.includes(CANARY), 'the digest must not contain the sensitive value');
       }
-      // The agent reads a secret variable's command and does not log its value.
-      const log = (tr.stdout + tr.stderr).replace(/^##vso\[task\.setvariable [^\]]*issecret=true;\].*$/gm, '');
+      // The agent reads the commands that register a secret and does not log their value.
+      const log = (tr.stdout + tr.stderr).replace(/^##vso\[task\.(?:setsecret|setvariable [^\]]*issecret=true;)\].*$/gm, '');
       assert(!log.includes(CANARY), 'the log must not contain the sensitive value');
     } catch (error) {
       console.log('STDERR', tr.stderr);
