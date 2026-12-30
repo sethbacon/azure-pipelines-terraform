@@ -6,6 +6,7 @@ import { randomUUID as uuidV4 } from 'crypto';
 import { writeSecretFile } from '@4cloudguru/pipeline-task-ado';
 import { PolicyResult, PolicyCase } from './types';
 import { execOpaDecision } from './opa-engine';
+import { toSingleLogLine } from './log-markers';
 
 /**
  * Evaluates an HCP Terraform OPA policy set as HCP Terraform would
@@ -234,9 +235,9 @@ export async function runOpaPolicySet(
     for (const policy of policies) {
         const { results, stdout } = await execOpaDecision(opaPath, policyDir, hcpInput, queryToDecisionPath(policy.query));
         rawOutputs.push(stdout);
-        const violations = violationsOf(policy, results[0]?.result);
+        const violations = violationsOf(policy, results[0].result);
         const level = policy.enforcementLevel;
-        console.log(`${violations.length === 0 ? 'PASS' : 'FAIL'} - ${policy.name} [${level}]`);
+        console.log(toSingleLogLine(`${violations.length === 0 ? 'PASS' : 'FAIL'} - ${policy.name} [${level}]`));
         if (violations.length === 0) {
             cases.push({ name: policy.name, passed: true, enforcementLevel: level });
             continue;

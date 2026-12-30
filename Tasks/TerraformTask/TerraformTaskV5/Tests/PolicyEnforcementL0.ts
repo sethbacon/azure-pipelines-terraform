@@ -290,7 +290,7 @@ describe('Terraform Policy: guards and wiring for every command that accepts -po
                 if (command !== 'init') {
                     // A flag after the positional plan file is rejected by Terraform.
                     const firstPolicy = argv.findIndex(c => c.value.startsWith('-policies='));
-                    const options = argv.findIndex(c => c.method === 'line');
+                    const options = argv.findIndex((c, i) => i > 0 && c.method === 'line'); // the first is the command name
                     assert.ok(firstPolicy < options, `-policies must precede commandOptions: ${JSON.stringify(argv)}`);
                 }
                 assert.strictEqual(execCount, 1);

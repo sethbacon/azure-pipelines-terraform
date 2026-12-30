@@ -32,7 +32,7 @@ export interface Scenario {
     registry?: Record<string, unknown>;
     unresolved?: string;
     diskFull?: boolean;
-    /** The cached executable has a valid integrity marker. */
+    /** The cached executable has a valid integrity marker, of a signed release. */
     marker?: boolean;
 }
 
@@ -40,6 +40,7 @@ const scenario = JSON.parse(process.env.SCENARIO!) as Scenario;
 // Every file has the same content, so this is the hash of the download and of both executables.
 const HASH = crypto.createHash('sha256').update('content').digest('hex');
 const MARKER = '.installer-verified.sha256';
+const RECORD = `${HASH}\n${JSON.stringify({ source: 'upstream', signatureRequired: true, signed: true })}`;
 
 Math.random = () => 0; // the shortest wait between attempts
 
@@ -76,7 +77,11 @@ tr.registerMock('fs', {
     ...fs,
     readdirSync: () => [],
     existsSync: (file: string) => file.includes(MARKER) && scenario.marker === true,
-    readFileSync: (file: string) => (file.includes(MARKER) ? HASH : Buffer.from('content')),
+    readFileSync: (file: string) => {
+        if (!file.includes(MARKER)) return Buffer.from('content');
+        if (scenario.marker !== true) throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+        return RECORD;
+    },
     writeFileSync: (file: string) => console.log(`WRITTEN ${file}`),
     createReadStream: () => stream.Readable.from([Buffer.from('content')]),
     createWriteStream: () => new stream.Writable({

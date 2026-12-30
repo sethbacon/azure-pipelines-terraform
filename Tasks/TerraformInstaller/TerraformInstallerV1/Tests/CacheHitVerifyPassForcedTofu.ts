@@ -52,7 +52,7 @@ tr.registerMock('./cosign-verifier', {
 tr.registerMock('fs', {
     readdirSync: () => [],
     existsSync: (p: string) => p.includes('.installer-verified.sha256'), // marker EXISTS
-    readFileSync: (_p: string, _enc?: string) => FIXED_HASH,
+    readFileSync: (_p: string, _enc?: string) => `${FIXED_HASH}\n${JSON.stringify({ source: 'upstream', signatureRequired: true, signed: true })}`,
     createReadStream: (_p: string) => require('stream').Readable.from(Buffer.from('fake-zip-content')),
     writeFileSync: (p: string, _data: any, _enc?: string) => {
         console.log('MARKER_WRITTEN:' + p);

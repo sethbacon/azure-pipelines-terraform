@@ -10,6 +10,7 @@ import { attachBoundedCapture } from './output-cap';
 import { execWithTimeout, TOOL_EXEC_TIMEOUT_MS } from './exec-timeout';
 import { hcl } from './sentinel-engine';
 import { withFreshSentinelCache } from './sentinel-cache';
+import { toSingleLogLine } from './log-markers';
 
 /**
  * Evaluates an HCP Terraform Sentinel policy set as HCP Terraform would
@@ -232,7 +233,7 @@ export async function runSentinelPolicySet(
     }
 
     for (const c of outcome.cases) {
-        console.log(`${c.passed ? 'PASS' : 'FAIL'} - ${c.name} [${c.enforcementLevel}]`);
+        console.log(toSingleLogLine(`${c.passed ? 'PASS' : 'FAIL'} - ${c.name} [${c.enforcementLevel}]`));
     }
     for (const v of outcome.blocking) tasks.error(v);
     for (const v of outcome.nonBlocking) tasks.warning(v);

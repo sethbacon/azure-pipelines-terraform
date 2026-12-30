@@ -27,6 +27,7 @@ import './AzurermBackendTenantBindingL0';
 import './NeutralizeSeverityL0';
 // Direct unit tests for the secure var-file loader.
 import './SecureFileLoaderL0';
+import './SecureFileProxyTlsL0';
 // Direct unit tests for post-hoc chmod on third-party secure-file downloads.
 import './SecureTempL0';
 // Direct unit tests for the bounded stdout-capture guard (#632).
@@ -126,6 +127,7 @@ import './SecretUnmaskedSurfaceClassL0';
 import './LoggingCommandFilterL0';
 import './ReprintedOutputFilterL0';
 import './SecureVarFileGrammarL0';
+import './SubcommandArgumentsL0';
 
 describe('Terraform Test Suite', function () {
 

@@ -31,7 +31,7 @@ import { writeSecretFile } from '@4cloudguru/pipeline-task-ado';
  * Instead, this drives the REAL, unmodified index.ts module (reloaded fresh
  * via the require cache each test) in-process: its actual `run()` registers
  * the actual SIGTERM/SIGINT/uncaughtException/unhandledRejection listeners
- * against the real `process` object, and its `handleTerminationSignal` calls
+ * against the real `process` object, and its signal handlers call
  * the real `ParentCommandHandler.emergencyCleanup()` -> real
  * `BaseTerraformCommandHandler.emergencyCleanupTempFiles()` chain against a
  * real tracked temp file written via the real `writeSecretFile()`. Only two
@@ -56,7 +56,8 @@ describe('index.ts SIGTERM/SIGINT registration -- emergency cleanup then re-rais
   const origExit = process.exit.bind(process);
   const origExecute = ParentCommandHandler.prototype.execute;
   const indexModulePath = require.resolve('../src/index');
-  const trackedEvents = ['SIGTERM', 'SIGINT', 'uncaughtException', 'unhandledRejection'] as const;
+  const cancellationModulePath = require.resolve('../src/cancellation');
+  const trackedEvents = ['SIGTERM', 'SIGINT', 'SIGBREAK', 'uncaughtException', 'unhandledRejection'] as const;
 
   let scratchDir: string;
   let credentialFile: string;
@@ -112,6 +113,7 @@ describe('index.ts SIGTERM/SIGINT registration -- emergency cleanup then re-rais
     };
 
     delete require.cache[indexModulePath];
+    delete require.cache[cancellationModulePath];
   });
 
   afterEach(() => {
@@ -120,6 +122,7 @@ describe('index.ts SIGTERM/SIGINT registration -- emergency cleanup then re-rais
     p.exit = origExit;
     pch.execute = origExecute;
     delete require.cache[indexModulePath];
+    delete require.cache[cancellationModulePath];
 
     for (const event of trackedEvents) {
       p.removeAllListeners(event);
@@ -189,6 +192,151 @@ describe('index.ts SIGTERM/SIGINT registration -- emergency cleanup then re-rais
     assert.strictEqual(killCalls.length, 1, 'the signal must be re-raised via process.kill after cleanup');
     assert.strictEqual(killCalls[0].pid, process.pid);
     assert.strictEqual(killCalls[0].signal, 'SIGINT');
+  });
+
+  describe('while a command runs', function () {
+    let killedWith: string[];
+    let endCommand: () => void;
+    let failCommand: () => void;
+    let printed: string[];
+    const origLog = console.log;
+    const origLoc = tasks.loc;
+    const origPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+    beforeEach(() => {
+      killedWith = [];
+      printed = [];
+      t.loc = (key: string) => key;
+      console.log = (line: string) => { printed.push(line); };
+      Object.defineProperty(process, 'platform', { ...origPlatform, value: 'linux' });
+    });
+    afterEach(() => {
+      console.log = origLog;
+      t.loc = origLoc;
+      Object.defineProperty(process, 'platform', origPlatform);
+    });
+
+    /** Loads index.ts and starts a command the way command-executor.ts does. */
+    function startCommand(): Promise<number> {
+      loadIndexAndConfirmHandlerStarted();
+      const { startInterruptible } = require('../src/cancellation');
+      const tool = { killChildProcess: (signal: string) => { killedWith.push(signal); } };
+      return startInterruptible(tool, () => new Promise<number>((resolve, reject) => {
+        endCommand = () => resolve(0);
+        failCommand = () => reject(new Error('exit code 1'));
+      }));
+    }
+    const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+    it('SIGINT is passed on, and the credential file stays until the command has ended', async () => {
+      const running = startCommand();
+      process.emit('SIGINT', 'SIGINT');
+      await nextTurn();
+      assert.deepStrictEqual(killedWith, ['SIGINT']);
+      assert.strictEqual(fs.existsSync(credentialFile), true, 'terraform needs its credentials to release the state lock');
+      assert.deepStrictEqual(killCalls, []);
+      assert.deepStrictEqual(printed, ['WaitingForCommandAfterCancel']);
+
+      failCommand(); // an interrupted terraform exits with 1, which task-lib reports as an error
+      await assert.rejects(running, /exit code 1/);
+      await nextTurn();
+      assert.strictEqual(fs.existsSync(credentialFile), false);
+      assert.deepStrictEqual(killCalls, [{ pid: process.pid, signal: 'SIGINT' }]);
+    });
+
+    for (const second of ['SIGTERM', 'SIGBREAK'] as const) {
+      it(`${second} ends the wait: the credential file is deleted at once and terraform gets no second interrupt`, async () => {
+        void startCommand();
+        process.emit('SIGINT', 'SIGINT');
+        p.emit(second, second);
+        assert.strictEqual(fs.existsSync(credentialFile), false);
+        assert.deepStrictEqual(killedWith, ['SIGINT']);
+        assert.deepStrictEqual(killCalls, [{ pid: process.pid, signal: 'SIGTERM' }]);
+        assert.deepStrictEqual(printed, ['WaitingForCommandAfterCancel', 'CommandStillRunningAfterCancel']);
+        endCommand();
+        await nextTurn();
+      });
+    }
+
+    it('a second SIGINT ends the wait too', async () => {
+      void startCommand();
+      process.emit('SIGINT', 'SIGINT');
+      process.emit('SIGINT', 'SIGINT');
+      assert.strictEqual(fs.existsSync(credentialFile), false);
+      assert.deepStrictEqual(killedWith, ['SIGINT']);
+      assert.deepStrictEqual(killCalls, [{ pid: process.pid, signal: 'SIGINT' }]);
+      endCommand();
+      await nextTurn();
+    });
+
+    it('SIGTERM without a SIGINT before it still interrupts the command', async () => {
+      void startCommand();
+      process.emit('SIGTERM', 'SIGTERM');
+      assert.deepStrictEqual(killedWith, ['SIGINT']);
+      assert.strictEqual(fs.existsSync(credentialFile), false);
+      endCommand();
+      await nextTurn();
+    });
+
+    it('stops waiting after four minutes when the agent sends no second signal', async () => {
+      const origSetTimeout = global.setTimeout;
+      let limit: { run: () => void; ms: number } | undefined;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- replaces the global for one call
+      (global as any).setTimeout = (run: () => void, ms: number) => { limit = { run, ms }; return undefined; };
+      try {
+        void startCommand();
+        process.emit('SIGINT', 'SIGINT');
+      } finally {
+        global.setTimeout = origSetTimeout;
+      }
+      assert.strictEqual(limit?.ms, 240_000);
+      assert.strictEqual(fs.existsSync(credentialFile), true);
+      limit!.run();
+      assert.strictEqual(fs.existsSync(credentialFile), false);
+      assert.deepStrictEqual(killCalls, [{ pid: process.pid, signal: 'SIGINT' }]);
+      endCommand();
+      await nextTurn();
+    });
+
+    it('on Windows sends nothing, because Ctrl+C has reached terraform already, and waits', async () => {
+      void startCommand();
+      Object.defineProperty(process, 'platform', { ...origPlatform, value: 'win32' });
+      process.emit('SIGINT', 'SIGINT');
+      Object.defineProperty(process, 'platform', { ...origPlatform, value: 'linux' });
+      await nextTurn();
+      assert.deepStrictEqual(killedWith, []);
+      assert.strictEqual(fs.existsSync(credentialFile), true);
+      endCommand();
+      await nextTurn();
+      assert.strictEqual(fs.existsSync(credentialFile), false);
+    });
+
+    it('starts no further command after the cancellation', async () => {
+      const running = startCommand();
+      process.emit('SIGINT', 'SIGINT');
+      const { startInterruptible } = require('../src/cancellation');
+      let started = false;
+      await assert.rejects(
+        startInterruptible({}, () => { started = true; return Promise.resolve(0); }),
+        /CommandNotStartedAfterCancel/,
+      );
+      assert.strictEqual(started, false);
+      endCommand();
+      await running;
+      await nextTurn();
+    });
+
+    it('does not wait for a command that has ended, whether it worked or failed', async () => {
+      const running = startCommand();
+      endCommand();
+      await running;
+      const { startInterruptible } = require('../src/cancellation');
+      await assert.rejects(startInterruptible({}, () => Promise.reject(new Error('spawn failed'))), /spawn failed/);
+      process.emit('SIGINT', 'SIGINT');
+      assert.deepStrictEqual(killedWith, []);
+      assert.strictEqual(fs.existsSync(credentialFile), false);
+      assert.deepStrictEqual(printed, []);
+    });
   });
 
   it('uncaughtException: emergency cleanup deletes the tracked temp file, then the process exits with code 1 (#755 sibling)', () => {

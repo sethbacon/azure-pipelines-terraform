@@ -2,7 +2,7 @@ import tasks = require('azure-pipelines-task-lib/task');
 
 /**
  * The one place that decides whether text Terraform printed may act as an agent
- * logging command, and that breaks the marker when it may not.
+ * logging command.
  *
  * The agent looks for `##vso[` ANYWHERE in a line a task prints, not only at its
  * start (Command.TryParse in microsoft/azure-pipelines-agent uses an ordinal
@@ -11,7 +11,7 @@ import tasks = require('azure-pipelines-task-lib/task');
  *
  * Output that ToolRunner streams is filtered by azure-pipelines-task-lib
  * (command-executor.ts). Output the task captured and prints itself goes through
- * {@link neutralizeLoggingCommands} (results-publisher.ts). Both follow the same
+ * neutralizeLoggingCommands in log-markers.ts (results-publisher.ts). Both follow the same
  * opt-out.
  */
 
@@ -29,12 +29,4 @@ export function terraformLoggingCommandsAllowed(): boolean {
         tasks.warning(tasks.loc('TerraformLoggingCommandsAllowed'));
     }
     return true;
-}
-
-/**
- * Breaks every `##vso[` command marker and every `##[` log-formatting marker in
- * the text, wherever it stands. The rest of the text stays readable.
- */
-export function neutralizeLoggingCommands(text: string): string {
-    return text.replace(/##(?=(?:vso)?\[)/gi, '# #');
 }

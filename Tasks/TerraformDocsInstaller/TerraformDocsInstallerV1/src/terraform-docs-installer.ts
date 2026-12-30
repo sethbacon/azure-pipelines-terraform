@@ -9,7 +9,7 @@ import { fetchJson, fetchTextAllow404, downloadToFile, DOWNLOAD_TIMEOUT_MS } fro
 import { getBoolInputDefaultTrue, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
-import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker } from './tool-integrity';
+import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker, CacheRequirement } from './tool-integrity';
 import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
@@ -95,27 +95,29 @@ export async function downloadTerraformDocs(inputVersion: string): Promise<strin
         fs.chmodSync(exePath, "755");
     }
 
+    const requirement = cacheRequirement(downloadSource);
     if (cacheHit) {
         // A version cached by a possibly-earlier job on this (potentially persistent,
         // self-hosted) agent is being reused without re-running the verification this
         // job demands. Re-verify against the local integrity marker recorded when it
         // was originally downloaded and verified — see verifyCachedTool — and, when
-        // no marker exists (cached before markers, or cached with verification
-        // disabled), re-verify against a freshly downloaded, verified release.
+        // it does not show the verification this job requires (no marker, or one left by
+        // a job with a weaker requirement or another source), re-verify against a freshly
+        // downloaded, verified release.
         //
         // forceOnlineReverification (default false) escalates even on a marker PASS:
         // the marker lives in the same tool cache as the executable (see verifyCachedTool's
         // trust-boundary note), so an operator who does not trust that boundary on a
         // given agent can require the online check unconditionally instead.
         const forceReverify = tasks.getBoolInput("forceOnlineReverification", false);
-        const markerVerified = await verifyCachedTool(cachedToolPath, exePath, `terraform-docs ${version}`);
+        const markerVerified = await verifyCachedTool(cachedToolPath, exePath, `terraform-docs ${version}`, requirement);
         if (!markerVerified || forceReverify) {
-            await reverifyUnmarkedCacheEntry(downloadSource, version, cachedToolPath, exePath, markerVerified ? 'forced' : 'unmarked');
+            await reverifyUnmarkedCacheEntry(downloadSource, version, cachedToolPath, exePath, requirement, markerVerified ? 'forced' : 'unmarked');
         }
     } else {
         removeCacheIntegrityMarker(cachedToolPath);
         if (verified) {
-            await writeCacheIntegrityMarker(cachedToolPath, exePath);
+            await writeCacheIntegrityMarker(cachedToolPath, exePath, { ...requirement, signed: false });
         }
     }
 
@@ -168,6 +170,26 @@ async function resolveLatestFromGitHub(): Promise<string> {
 
 // --- Download strategies (return the path to the downloaded archive, and
 // whether it was actually checksum-verified) ---
+
+/**
+ * What this job's inputs ask of the tool, in the terms a cache marker records.
+ * terraform-docs releases carry no signature, so only the source can differ.
+ */
+function cacheRequirement(downloadSource: string): CacheRequirement {
+    switch (downloadSource) {
+        case "registry": {
+            const registryUrl = assertPlainUrlBase('registryUrl', readUrlInput("registryUrl", true), 'allow');
+            const mirrorName = validateUrlPathSegment("registryMirrorName", tasks.getInput("registryMirrorName", true)! || toolName);
+            return { source: `registry:${redactUrlUserInfo(registryUrl)} ${mirrorName}`, signatureRequired: false };
+        }
+        case "mirror": {
+            const mirrorBaseUrl = assertPlainUrlBase('mirrorBaseUrl', readUrlInput("mirrorBaseUrl", true), 'allow');
+            return { source: `mirror:${redactUrlUserInfo(mirrorBaseUrl)}`, signatureRequired: false };
+        }
+        default:
+            return { source: "upstream", signatureRequired: false };
+    }
+}
 
 async function downloadArtifact(downloadSource: string, version: string): Promise<{ path: string; verified: boolean }> {
     switch (downloadSource) {
@@ -440,11 +462,10 @@ export function parseSha256(sha256SumsContent: string, fileName: string): string
 }
 
 /**
- * #496: a cache hit with NO integrity marker means the tool was cached either
- * before markers existed or by a job that ran with checksum verification
- * disabled — the two cross-job trust gaps the issue names (a persistent agent
- * silently serving a never-verified binary to later jobs that demand full
- * verification). When this job demands verification (requireChecksum, default
+ * #496: a cache hit without an integrity marker that satisfies this job means the
+ * tool was cached before markers existed (or recorded how a tool was verified), or by
+ * a job with a weaker requirement or another source — the cross-job trust gaps in which
+ * a persistent agent silently serves a binary to later jobs that demand more. When this job demands verification (requireChecksum, default
  * true), re-download the release through the exact same source/verification path
  * a fresh install would use and require the cached executable to byte-match the
  * freshly verified one:
@@ -464,7 +485,7 @@ export function parseSha256(sha256SumsContent: string, fileName: string): string
  * - Match: write the integrity marker so future cache hits verify locally
  *   (offline, one-time healing of pre-existing cache entries).
  */
-async function reverifyUnmarkedCacheEntry(downloadSource: string, version: string, toolDir: string, cachedExePath: string, reason: 'unmarked' | 'forced' = 'unmarked'): Promise<void> {
+async function reverifyUnmarkedCacheEntry(downloadSource: string, version: string, toolDir: string, cachedExePath: string, requirement: CacheRequirement, reason: 'unmarked' | 'forced' = 'unmarked'): Promise<void> {
     const toolLabel = `terraform-docs ${version}`;
     if (!getBoolInputDefaultTrue("requireChecksum")) {
         tasks.debug(reason === 'forced'
@@ -515,7 +536,7 @@ async function reverifyUnmarkedCacheEntry(downloadSource: string, version: strin
     if (freshHash !== cachedHash) {
         throw new Error(tasks.loc("CachedToolReverificationMismatch", toolLabel, freshHash, cachedHash));
     }
-    await admitReverifiedTool(toolDir, cachedExePath, toolLabel);
+    await admitReverifiedTool(toolDir, cachedExePath, toolLabel, { ...requirement, signed: false });
     console.log(tasks.loc("CachedToolReverified", toolLabel));
 }
 

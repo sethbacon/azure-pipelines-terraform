@@ -86,7 +86,9 @@ export class TerraformToolHandler implements ITerraformToolHandler {
 
         const toolRunner: ToolRunner = this.tasks.tool(toolPath);
         if (command) {
-            toolRunner.arg(command.name);
+            // The name can be several words, such as `state list` or a custom
+            // `providers lock`, and terraform needs each one as an argument of its own.
+            toolRunner.line(command.name);
             if (command.additionalArgs) {
                 // BY DESIGN: additionalArgs is split into argv with the task-lib's own
                 // word-splitting (toolRunner.line), not handed to a shell. There is no
