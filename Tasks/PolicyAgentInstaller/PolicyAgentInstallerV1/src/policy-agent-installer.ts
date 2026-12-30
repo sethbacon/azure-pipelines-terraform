@@ -10,7 +10,7 @@ import { getBoolInputDefaultTrue, readUrlInput } from '@4cloudguru/pipeline-task
 import { verifyGpgSignature } from './gpg-verifier';
 import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
-import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker } from './tool-integrity';
+import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker, CacheRequirement } from './tool-integrity';
 import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
@@ -65,6 +65,9 @@ const HASHICORP_AGENTS: ReadonlyMap<string, string> = new Map([
     ["tfpolicy-plugin", "tfpolicy-plugin"],
     ["tfpolicy", "tfpolicy"],
 ]);
+
+/** `verified`: the checksum matched. `signed`: that checksum was covered by a valid signature. */
+interface Artifact { path: string; verified: boolean; signed: boolean }
 
 /** Terraform reads the path of its policy engine from this variable. */
 export const TERRAFORM_POLICY_PLUGIN_AGENT = "tfpolicy-plugin";
@@ -122,10 +125,9 @@ export async function downloadPolicyAgent(inputVersion: string): Promise<string>
     let cachedToolPath = tools.findLocalTool(agent, version);
     const cacheHit = !!cachedToolPath;
 
-    let verified = false;
+    let artifact: Artifact | undefined;
     if (!cachedToolPath) {
-        const artifact = await downloadArtifact(agent, downloadSource, version);
-        verified = artifact.verified;
+        artifact = await downloadArtifact(agent, downloadSource, version);
 
         let toolDir: string;
         if (isHashicorpAgent(agent)) {
@@ -151,27 +153,29 @@ export async function downloadPolicyAgent(inputVersion: string): Promise<string>
         fs.chmodSync(exePath, "755");
     }
 
+    const requirement = cacheRequirement(agent, downloadSource);
     if (cacheHit) {
         // A version cached by a possibly-earlier job on this (potentially persistent,
         // self-hosted) agent is being reused without re-running the verification this
         // job demands. Re-verify against the local integrity marker recorded when it
         // was originally downloaded and verified — see verifyCachedTool — and, when
-        // no marker exists (cached before markers, or cached with verification
-        // disabled), re-verify against a freshly downloaded, verified release.
+        // it does not show the verification this job requires (no marker, or one left by
+        // a job with a weaker requirement or another source), re-verify against a freshly
+        // downloaded, verified release.
         //
         // forceOnlineReverification (default false) escalates even on a marker PASS:
         // the marker lives in the same tool cache as the executable (see verifyCachedTool's
         // trust-boundary note), so an operator who does not trust that boundary on a
         // given agent can require the online check unconditionally instead.
         const forceReverify = tasks.getBoolInput("forceOnlineReverification", false);
-        const markerVerified = await verifyCachedTool(cachedToolPath, exePath, `${agent} ${version}`);
+        const markerVerified = await verifyCachedTool(cachedToolPath, exePath, `${agent} ${version}`, requirement);
         if (!markerVerified || forceReverify) {
-            await reverifyUnmarkedCacheEntry(agent, downloadSource, version, cachedToolPath, exePath, markerVerified ? 'forced' : 'unmarked');
+            await reverifyUnmarkedCacheEntry(agent, downloadSource, version, cachedToolPath, exePath, requirement, markerVerified ? 'forced' : 'unmarked');
         }
     } else {
         removeCacheIntegrityMarker(cachedToolPath);
-        if (verified) {
-            await writeCacheIntegrityMarker(cachedToolPath, exePath);
+        if (artifact?.verified) {
+            await writeCacheIntegrityMarker(cachedToolPath, exePath, { ...requirement, signed: artifact.signed });
         }
     }
 
@@ -250,7 +254,26 @@ async function resolveLatestOpa(): Promise<string> {
 // --- Download strategies (return the path to the downloaded artifact, and
 // whether it was actually checksum-verified) ---
 
-async function downloadArtifact(agent: string, downloadSource: string, version: string): Promise<{ path: string; verified: boolean }> {
+/** What this job's inputs ask of the agent, in the terms a cache marker records. */
+function cacheRequirement(agent: string, downloadSource: string): CacheRequirement {
+    // OPA publishes no signature, so requireGpgSignature says nothing about it.
+    const signatureRequired = isHashicorpAgent(agent) && getBoolInputDefaultTrue("requireGpgSignature");
+    switch (downloadSource) {
+        case "registry": {
+            const registryUrl = assertPlainUrlBase('registryUrl', readUrlInput("registryUrl", true), 'allow');
+            const mirrorName = validateUrlPathSegment("registryMirrorName", tasks.getInput("registryMirrorName", true)! || agent);
+            return { source: `registry:${redactUrlUserInfo(registryUrl)} ${mirrorName}`, signatureRequired };
+        }
+        case "mirror": {
+            const mirrorBaseUrl = assertPlainUrlBase('mirrorBaseUrl', readUrlInput("mirrorBaseUrl", true), 'allow');
+            return { source: `mirror:${redactUrlUserInfo(mirrorBaseUrl)}`, signatureRequired };
+        }
+        default:
+            return { source: "upstream", signatureRequired };
+    }
+}
+
+async function downloadArtifact(agent: string, downloadSource: string, version: string): Promise<Artifact> {
     switch (downloadSource) {
         case "registry": {
             const registryUrl = assertPlainUrlBase('registryUrl', readUrlInput("registryUrl", true), 'allow');
@@ -279,7 +302,7 @@ async function downloadArtifact(agent: string, downloadSource: string, version: 
     }
 }
 
-async function downloadHashicorpOfficial(agent: string, version: string): Promise<{ path: string; verified: boolean }> {
+async function downloadHashicorpOfficial(agent: string, version: string): Promise<Artifact> {
     const osPlatform = getPlatformString();
     const arch = getArchString();
     const zipFileName = `${agent}_${version}_${osPlatform}_${arch}.zip`;
@@ -305,10 +328,10 @@ async function downloadHashicorpOfficial(agent: string, version: string): Promis
         // GPG-anchored verification (#1024/21).
         tasks.warning(tasks.loc("GpgVerificationSkippedChecksumOnly"));
     }
-    return { path: zipPath, verified: true };
+    return { path: zipPath, verified: true, signed: gpgVerified };
 }
 
-async function downloadOpaOfficial(version: string): Promise<{ path: string; verified: boolean }> {
+async function downloadOpaOfficial(version: string): Promise<Artifact> {
     const assetName = getOpaAssetName();
     const downloadUrl = `https://github.com/open-policy-agent/opa/releases/download/v${version}/${assetName}`;
 
@@ -334,13 +357,13 @@ async function downloadOpaOfficial(version: string): Promise<{ path: string; ver
             throw new VerificationFailure(`Checksum verification is required but no .sha256 is published for the OPA download (${sha256Url}).`);
         }
         tasks.warning(`SHA256 verification skipped for OPA download: no checksum file published at ${sha256Url}.`);
-        return { path: binaryPath, verified: false };
+        return { path: binaryPath, verified: false, signed: false };
     }
     await discardArtifactOnFailure(binaryPath, () => verifySha256(binaryPath, parseFirstSha256(sha256Body, assetName)), discardLog);
-    return { path: binaryPath, verified: true };
+    return { path: binaryPath, verified: true, signed: false };
 }
 
-async function downloadFromRegistry(agent: string, version: string, registryUrl: string, mirrorName: string): Promise<{ path: string; verified: boolean }> {
+async function downloadFromRegistry(agent: string, version: string, registryUrl: string, mirrorName: string): Promise<Artifact> {
     // registryUrl may embed basic-auth userinfo; mask it before it can reach a log
     // via infoUrl in any error/warning below (#586).
     maskOperatorUrlCredentials(registryUrl);
@@ -439,7 +462,7 @@ async function downloadFromRegistry(agent: string, version: string, registryUrl:
             // they never had would be misleading (#1024).
             tasks.warning(tasks.loc("RegistryTrustAnchorIsChecksumOnly", infoUrl));
         }
-        return { path: filePath, verified: true };
+        return { path: filePath, verified: true, signed: false };
     } else if (getBoolInputDefaultTrue("requireChecksum")) {
         // Empty sha256 means no local integrity check is possible. Fail closed when
         // the operator requires checksum verification rather than trusting the binary.
@@ -459,10 +482,10 @@ async function downloadFromRegistry(agent: string, version: string, registryUrl:
     } else {
         tasks.warning(`SHA256 not provided by registry for ${infoUrl}; skipping local verification (trusting the registry's server-side verification only). Set requireChecksum to enforce a local check.`);
     }
-    return { path: filePath, verified: false };
+    return { path: filePath, verified: false, signed: false };
 }
 
-async function downloadFromMirror(agent: string, version: string, mirrorBaseUrl: string): Promise<{ path: string; verified: boolean }> {
+async function downloadFromMirror(agent: string, version: string, mirrorBaseUrl: string): Promise<Artifact> {
     // mirrorBaseUrl may embed basic-auth userinfo; mask it before it can reach a log
     // via the rejection message or any derived download URL below (#586).
     maskOperatorUrlCredentials(mirrorBaseUrl);
@@ -486,8 +509,7 @@ async function downloadFromMirror(agent: string, version: string, mirrorBaseUrl:
         const zipPath = await downloadFromMirrorUrl(downloadUrl, `${agent}-${version}-${uuidV4()}.zip`);
 
         const sha256SumsUrl = `${mirrorBaseUrl}/${version}/${agent}_${version}_SHA256SUMS`;
-        const verified = await verifyMirrorChecksum(zipPath, sha256SumsUrl, zipFileName);
-        return { path: zipPath, verified };
+        return { path: zipPath, ...await verifyMirrorChecksum(zipPath, sha256SumsUrl, zipFileName) };
     }
 
     const assetName = getOpaAssetName();
@@ -505,13 +527,13 @@ async function downloadFromMirror(agent: string, version: string, mirrorBaseUrl:
             throw new VerificationFailure(`Checksum verification is required but no .sha256 is published for the mirror download (${sha256Url}).`);
         }
         tasks.warning(`SHA256 verification skipped for mirror download: no checksum file published at ${sha256Url}.`);
-        return { path: binaryPath, verified: false };
+        return { path: binaryPath, verified: false, signed: false };
     }
     await discardArtifactOnFailure(binaryPath, () => verifySha256(binaryPath, parseFirstSha256(sha256Body, assetName)), discardLog);
-    return { path: binaryPath, verified: true };
+    return { path: binaryPath, verified: true, signed: false };
 }
 
-async function verifyMirrorChecksum(filePath: string, sha256SumsUrl: string, fileName: string): Promise<boolean> {
+async function verifyMirrorChecksum(filePath: string, sha256SumsUrl: string, fileName: string): Promise<{ verified: boolean; signed: boolean }> {
     // Sentinel-only path. requireGpgSignature (default true) governs whether the
     // mirror's SHA256SUMS must carry a valid HashiCorp GPG signature; previously the
     // mirror path checked only sha256 (which a compromised mirror can recompute), so
@@ -532,7 +554,7 @@ async function verifyMirrorChecksum(filePath: string, sha256SumsUrl: string, fil
             throw new VerificationFailure(`GPG signature verification is required but the mirror did not publish a SHA256SUMS file to verify (${sha256SumsUrl}). Set requireGpgSignature to false for mirrors that do not serve signed checksums.`);
         }
         tasks.warning(`SHA256 verification skipped for mirror download: no SHA256SUMS published at ${sha256SumsUrl}.`);
-        return false;
+        return { verified: false, signed: false };
     }
     // The file exists: verify its GPG signature against HashiCorp's pinned key
     // (a missing .sig is fatal only when requireGpgSignature is set), then verify
@@ -548,7 +570,7 @@ async function verifyMirrorChecksum(filePath: string, sha256SumsUrl: string, fil
         // reads identically to a real GPG-anchored verification (#1024/21).
         tasks.warning(tasks.loc("GpgVerificationSkippedChecksumOnly"));
     }
-    return true;
+    return { verified: true, signed: mirrorGpgVerified };
 }
 
 // --- Helpers ---
@@ -658,11 +680,10 @@ export function parseFirstSha256(content: string, fileName: string): string {
 }
 
 /**
- * #496: a cache hit with NO integrity marker means the tool was cached either
- * before markers existed or by a job that ran with checksum verification
- * disabled — the two cross-job trust gaps the issue names (a persistent agent
- * silently serving a never-verified binary to later jobs that demand full
- * verification). When this job demands verification (requireChecksum, default
+ * #496: a cache hit without an integrity marker that satisfies this job means the
+ * tool was cached before markers existed (or recorded how a tool was verified), or by
+ * a job with a weaker requirement or another source — the cross-job trust gaps in which
+ * a persistent agent silently serves a binary to later jobs that demand more. When this job demands verification (requireChecksum, default
  * true), re-download the release through the exact same source/verification path
  * a fresh install would use and require the cached executable to byte-match the
  * freshly verified one:
@@ -683,7 +704,7 @@ export function parseFirstSha256(content: string, fileName: string): string {
  * - Match: write the integrity marker so future cache hits verify locally
  *   (offline, one-time healing of pre-existing cache entries).
  */
-async function reverifyUnmarkedCacheEntry(agent: string, downloadSource: string, version: string, toolDir: string, cachedExePath: string, reason: 'unmarked' | 'forced' = 'unmarked'): Promise<void> {
+async function reverifyUnmarkedCacheEntry(agent: string, downloadSource: string, version: string, toolDir: string, cachedExePath: string, requirement: CacheRequirement, reason: 'unmarked' | 'forced' = 'unmarked'): Promise<void> {
     const toolLabel = `${agent} ${version}`;
     if (!getBoolInputDefaultTrue("requireChecksum")) {
         tasks.debug(reason === 'forced'
@@ -696,7 +717,7 @@ async function reverifyUnmarkedCacheEntry(agent: string, downloadSource: string,
     } else {
         console.log(tasks.loc("ReverifyingCachedTool", toolLabel));
     }
-    let artifact: { path: string; verified: boolean };
+    let artifact: Artifact;
     try {
         // Reuses the full fresh-install strategy (same inputs, same toggles, same
         // trust roots). Under requireChecksum=true the strategies either verify or
@@ -740,7 +761,7 @@ async function reverifyUnmarkedCacheEntry(agent: string, downloadSource: string,
     if (freshHash !== cachedHash) {
         throw new Error(tasks.loc("CachedToolReverificationMismatch", toolLabel, freshHash, cachedHash));
     }
-    await admitReverifiedTool(toolDir, cachedExePath, toolLabel);
+    await admitReverifiedTool(toolDir, cachedExePath, toolLabel, { ...requirement, signed: artifact.signed });
     console.log(tasks.loc("CachedToolReverified", toolLabel));
 }
 
