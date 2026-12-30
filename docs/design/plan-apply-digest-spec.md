@@ -152,7 +152,7 @@ interface StateResource {
 
 ## 2. Redaction algorithm (the core security control, §5.2)
 
-Redaction converts a raw Terraform value + its sensitivity/unknown *mask maps* into a `RedactedValue`. It is a **single shared function**, used by both the plan and apply builders, so detection and redaction cannot drift (§5.2.6/§5.2.7). **Build the redacted tree first, then serialize — never serialize the raw value and try to scrub it afterwards (§5.2.5).**
+Redaction converts a raw Terraform value + its sensitivity/unknown *mask maps* into a `RedactedValue`. It is a **single shared function**, used by both the plan and apply builders, so detection and redaction cannot drift (§5.2.6/§5.2.7). **Build the redacted tree first, then serialize — never serialize the raw value and try to scrub it afterwards (§5.2.5).** The removal of known secrets (§4.11) is an additional layer over the finished, already redacted digest, not a replacement for any of this.
 
 Reference signature (§7):
 
@@ -311,6 +311,14 @@ Residual risk (a provider-echoed secret the task never registered and no heurist
 ### 4.10 Attachment-name / logging-command injection (§5.6)
 
 `publishPlanSummary` / `publishApplyResults` values become attachment names and are interpolated into `##vso[task.addattachment …]`. The producer MUST reject/scrub CR/LF and `]` / `;` / `%` control sequences and cap the length before use. In the tab the name is untrusted text (React text node); the `download` filename is sanitized to `[A-Za-z0-9._-]` with a length cap.
+
+### 4.11 Known-secret removal (`removeKnownSecrets()` in `secret-scrub.ts`)
+
+Terraform's marks cover only what a configuration or provider marks. An unmarked variable fed from a secret pipeline variable or a secure var file therefore passes §2 as an ordinary value. Every builder ends in `finishDigest()` (`digest-common.ts`), which removes the values the task knows to be secret (`DigestBuildMeta.knownSecrets`, a required field) by exact match, before the byte caps of §3:
+
+1. A `RedactedValue` of kind `value` is parsed and searched in strings, whole numbers and map keys at any depth. A value that is a secret as a whole becomes `{kind:"sensitive"}`; elsewhere the occurrence becomes `(redacted)`.
+2. Every other string is searched too (addresses, names, paths, drift, notes), except the fields that hold the format's own words or facts about the run (`FIXED_FIELDS`). A new field is searched unless it is added there.
+3. Values shorter than 4 characters are ignored, and the entropy heuristic of §4.9 is not applied, because it would remove ordinary long identifiers.
 
 ---
 

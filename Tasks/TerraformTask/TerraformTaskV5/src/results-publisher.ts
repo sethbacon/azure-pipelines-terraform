@@ -6,10 +6,10 @@ import { serializeDigest } from './results/redact';
 import { scanSensitiveValues, SensitiveScan } from './results/sensitive-scan';
 import { buildApplyDigest, ApplyDigestOptions, parseNdjsonLines } from './results/apply-digest';
 import { scrubSecrets } from './results/secret-scrub';
+import { knownSecretValues } from './known-secrets';
 import { neutralizeLoggingCommands } from './log-markers';
 import { terraformLoggingCommandsAllowed } from './logging-commands';
 import { PolicyEvent, buildPolicyCases, renderPolicyJUnit, summarizePolicyCases } from './policy-results';
-import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
 import tasks = require('azure-pipelines-task-lib/task');
 import path = require('path');
 import { randomUUID as uuidV4 } from 'crypto';
@@ -99,6 +99,7 @@ export class ResultsPublisher {
             stage: tasks.getVariable('System.StageDisplayName') || undefined,
             job: tasks.getVariable('System.JobDisplayName') || undefined,
             createdIso: tasks.getVariable('System.PipelineStartTime') || new Date().toISOString(),
+            knownSecrets: knownSecretValues(),
         };
     }
 
@@ -131,14 +132,13 @@ export class ResultsPublisher {
      * tolerance for a partial/truncated NDJSON stream.
      *
      * Each summary is scrubbed via scrubSecrets() with the SAME knownSecrets
-     * source (EnvironmentVariableHelper.getTrackedSecretValues()) the production
-     * digest call site uses -- this text reaches the thrown error unconditionally
-     * (unlike the digest attachment's own includeDiagnostics opt-in gate, #613's
+     * source (knownSecretValues()) the digests use -- this text reaches the
+     * thrown error unconditionally (unlike the digest attachment's own includeDiagnostics opt-in gate, #613's
      * stderr-fold precedent is likewise unconditional), so it must carry the same
      * redaction guarantee the digest's `summary` field always gets.
      */
     extractApplyErrorDiagnostics(ndjson: string): string[] {
-        const knownSecrets = EnvironmentVariableHelper.getTrackedSecretValues();
+        const knownSecrets = knownSecretValues();
         const summaries: string[] = [];
         // Shared tolerant NDJSON parse (#781): yields only object events, dropping
         // malformed/non-object lines exactly as this pass did inline before.
@@ -206,7 +206,7 @@ export class ResultsPublisher {
      * `policyViolationCount` output variables.
      *
      * A published test report is not agent-masked the way the console is, so every
-     * message is scrubbed of the task's tracked secret values first -- the same
+     * message is scrubbed of the known secret values first -- the same
      * treatment the plan attachment and the apply digest get.
      *
      * Never throws: this runs in a `finally` after the command, where an error of
@@ -214,7 +214,7 @@ export class ResultsPublisher {
      */
     publishPolicyResults(command: string, events: readonly PolicyEvent[], droppedEvents: number): void {
         try {
-            const knownSecrets = EnvironmentVariableHelper.getTrackedSecretValues();
+            const knownSecrets = knownSecretValues();
             const cases = buildPolicyCases(events)
                 .map(c => ({ ...c, messages: c.messages.map(m => scrubSecrets(m, knownSecrets)) }));
             const summary = summarizePolicyCases(cases);
@@ -272,17 +272,6 @@ export class ResultsPublisher {
             // console log.
             includeDiagnostics,
             includeDiagnosticDetail: tasks.getBoolInput('includeDiagnosticDetail', false),
-            // §5.4 / #694 / #886: exact-match redaction covers every credential this
-            // task has masked, including the federated ones minted mid-command (the
-            // ADO OIDC JWT, the OCI UPST, the ephemeral RSA key, the PAR URL) that
-            // never become environment variables. Those previously reached this
-            // attachment covered only by the 40-char entropy heuristic -- incidental
-            // coverage that a shorter token, or one the heuristic fragments on a `.`
-            // or `:`, would have slipped through. Build attachments are not
-            // agent-masked (SECURITY.md), so on this path the heuristic was the only
-            // control. Mitigated further by includeDiagnostics (above) and by
-            // includeDiagnosticDetail defaulting to false.
-            knownSecrets: EnvironmentVariableHelper.getTrackedSecretValues(),
         };
 
         const digest = buildApplyDigest(ndjson, this.buildDigestMeta(publishName, workingDirectory), options);

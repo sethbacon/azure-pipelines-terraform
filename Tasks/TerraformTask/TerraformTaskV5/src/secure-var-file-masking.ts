@@ -191,8 +191,8 @@ function escapeForDisplay(value: string): string {
         DISPLAY_ESCAPES.get(ch) ?? `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`);
 }
 
-/** Every single-line form in which a declared value can appear in the log. */
-function maskableSpellings(values: string[], sourceSpellings: string[]): Set<string> {
+/** Every single-line form in which a value can appear in what terraform prints. */
+export function maskableSpellings(values: string[], sourceSpellings: string[]): Set<string> {
     const spellings = new Set<string>();
     const add = (text: string) => {
         const trimmed = text.trim();

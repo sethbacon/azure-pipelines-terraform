@@ -1,7 +1,7 @@
 import { TerraformToolHandler, ITerraformToolHandler, getBinaryName, resolveToolPath } from './terraform';
 import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import { TerraformBaseCommandInitializer, TerraformAuthorizationCommandInitializer } from './terraform-commands';
-import { writeSecretFile, EnvironmentVariableHelper, readUrlInput } from '@4cloudguru/pipeline-task-ado';
+import { writeSecretFile, tightenFilePermissions, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import { TempFileManager } from './temp-file-manager';
 import {
     ArgumentBuilder,
@@ -17,7 +17,9 @@ import { buildPlanDigest } from './results/plan-digest';
 import { buildStateDigest } from './results/state-digest';
 import { maskHasSensitiveLeaf } from './results/redact';
 import { scrubSecrets } from './results/secret-scrub';
+import { knownSecretValues } from './known-secrets';
 import tasks = require('azure-pipelines-task-lib/task');
+import fs = require('fs');
 import path = require('path');
 import { randomUUID as uuidV4 } from 'crypto';
 import os = require('os');
@@ -148,26 +150,29 @@ export abstract class BaseTerraformCommandHandler {
         // No-op by default — see TerraformCommandHandlerOCI.afterInit override.
     }
 
+    /** Whether a saved plan file that others can read must fail the step instead of causing a warning. */
+    protected readonly planFileHoldsBackendCredential: boolean = false;
+
     /**
-     * Hook invoked after `plan()`/`destroy()` (directly, or via
-     * `runDestroyPlanForSummary()`) finish running the terraform command that
-     * writes a saved plan file to `planFilePath` -- whether that command
-     * succeeded or not (`commandFailed` mirrors `afterInit`'s `initFailed`).
-     * `planFilePath` may be either a task-generated tempfile or a
-     * user-supplied `-out=` path (see `extractOutFlagPath`); both are handled
-     * identically here. No-op by default; overridden by the OCI handler
-     * (#675 follow-up) for the same reason as `afterInit`: Terraform's
-     * config-snapshot plan format embeds the ACTIVE backend config -- including
-     * an OCI PAR bearer URL -- into every saved plan file, not just
-     * `.terraform/terraform.tfstate`, so a plan/destroy step run against an
-     * already-`init`-ed OCI PAR backend leaves an equally-live credential in
-     * whatever `-out=` file this produced, regardless of the in-process-only
-     * `cleanupOCIBackendCache`/afterInit state (plan/destroy commonly run as a
-     * separate pipeline step -- a separate process -- from the `init` that
-     * originally configured the backend).
+     * Restricts a saved plan file to the agent's user, also when the command that wrote it
+     * failed. It holds variables, sensitive values and the backend configuration in clear
+     * text (#675, #1379). `planFile` can be the user's own `-out=`, which terraform
+     * resolves against its working directory.
      */
-    protected async afterPlanFileWritten(_planFilePath: string, _commandFailed: boolean): Promise<void> {
-        // No-op by default — see TerraformCommandHandlerOCI.afterPlanFileWritten override.
+    protected async afterPlanFileWritten(planFile: string, workingDirectory: string, commandFailed: boolean): Promise<void> {
+        const planFilePath = path.resolve(workingDirectory, planFile);
+        if (!fs.existsSync(planFilePath)) {
+            // After a failed command that is normal. After a successful one, this path is
+            // not the one terraform wrote to (#875).
+            if (!commandFailed) tasks.warning(tasks.loc('PlanFileNotFound', planFilePath));
+            return;
+        }
+        try {
+            tightenFilePermissions(planFilePath);
+        } catch (error) {
+            if (this.planFileHoldsBackendCredential && !commandFailed) throw error;
+            tasks.warning(tasks.loc('PlanFileNotRestricted', planFilePath, error instanceof Error ? error.message : String(error)));
+        }
     }
 
     /**
@@ -716,8 +721,7 @@ export abstract class BaseTerraformCommandHandler {
         // the plan-artifact-then-gated-apply pattern. Reusing the user's path also
         // makes the digest describe the exact plan that later gets applied. The
         // user's path is NOT tracked in `tempFiles`, so end-of-step cleanup never
-        // deletes it (neither is the task's own -out tempfile -- both rely on the
-        // agent purging Agent.TempDirectory / the working dir at job end).
+        // deletes it. The task's own file is: only this step reads it.
         //
         // #675 2nd follow-up: detecting the user's own `-out=` must NOT be gated
         // on publishPlanSummary. commandOptions (and any -out= inside it) is
@@ -726,10 +730,9 @@ export abstract class BaseTerraformCommandHandler {
         // writes a real plan file, which embeds the active backend config (an OCI
         // PAR bearer URL included) exactly like the publishPlanSummary-injected
         // tempfile does. planFilePath must be populated in that case too, so
-        // afterPlanFileWritten() below (which OCI overrides to permission-tighten
-        // the file) actually runs. Only the task's OWN tempfile *injection*
-        // remains gated on publishPlanSummary; the digest/attachment behavior
-        // below, which separately checks publishPlanSummary, is unchanged.
+        // afterPlanFileWritten() below actually runs. Only the task's OWN tempfile
+        // *injection* remains gated on publishPlanSummary; the digest/attachment
+        // behavior below, which separately checks publishPlanSummary, is unchanged.
         const policyJson = this.wantsPolicyResults();
         if (policyJson) {
             // publishPlanResults publishes Terraform's human-readable plan text, which
@@ -743,6 +746,7 @@ export abstract class BaseTerraformCommandHandler {
         let planFilePath: string | undefined = extractOutFlagPath(commandOptions);
         if (publishPlanSummary && !planFilePath) {
             planFilePath = path.join(tempDir, `terraform-plan-${uuidV4()}.tfplan`);
+            this.tempFileManager.track(planFilePath);
             terraformTool.arg(`-out=${planFilePath}`);
         }
 
@@ -790,15 +794,12 @@ export abstract class BaseTerraformCommandHandler {
             });
         }
 
-        // #675 follow-up: tighten planFilePath's permissions (OCI PAR backends
-        // only; no-op elsewhere) as soon as this command finishes writing it --
-        // regardless of the exit code, since a plan file embeds the active
-        // backend config the same way `.terraform/terraform.tfstate` does. Runs
-        // before the publishPlanResults/publishPlanSummary attachments below so
-        // neither ever reads/re-shows a file some OTHER process could have
-        // gotten to first.
+        // #675 follow-up: tighten planFilePath's permissions as soon as this
+        // command finishes writing it, regardless of the exit code. Runs before
+        // the publishPlanResults/publishPlanSummary attachments below so neither
+        // ever reads/re-shows a file some OTHER process could have gotten to first.
         if (planFilePath) {
-            await this.afterPlanFileWritten(planFilePath, result !== 0 && result !== 2);
+            await this.afterPlanFileWritten(planFilePath, planCommand.workingDirectory, result !== 0 && result !== 2);
         }
 
         if (publishPlanResults && planStdout !== undefined) {
@@ -816,11 +817,9 @@ export abstract class BaseTerraformCommandHandler {
             // An attachment is NOT agent-masked: the console echo of this same text
             // is redacted by the agent for every value registered via setSecret, but
             // the uploaded file receives no such treatment and is readable by anyone
-            // with build-read. The structured -summary path already scrubs with the
-            // tracked secret values; this legacy path published cleartext. Same
-            // scrub, same seed, so a secret masked in the log is no longer published
-            // verbatim beside it.
-            writeSecretFile(attachmentPath, scrubSecrets(planStdout, EnvironmentVariableHelper.getTrackedSecretValues()));
+            // with build-read. So the values that the log masks are removed here,
+            // secret pipeline variables included (#1105).
+            writeSecretFile(attachmentPath, scrubSecrets(planStdout, knownSecretValues()));
             // COMPAT (§ non-negotiable): the legacy terraform-plan-results attachment
             // name is passed RAW, exactly as before the structured-summary feature.
             // azure-pipelines-task-lib's addAttachment already escapes the value into
@@ -980,11 +979,8 @@ export abstract class BaseTerraformCommandHandler {
         // through this same free-text passthrough -- Terraform doesn't care that
         // the task labels the step "custom" rather than "plan". Detected
         // unconditionally, exactly like plan()'s own unconditional
-        // extractOutFlagPath() call (#675 2nd follow-up); no customCommand
-        // parsing needed since afterPlanFileWritten() is already a safe no-op
-        // (via fs.existsSync) when planFilePath doesn't exist -- i.e. every
-        // non-plan custom command. Wrapped in try/catch/finally mirroring
-        // init()'s identical afterInit() pattern: a failing custom command still
+        // extractOutFlagPath() call (#675 2nd follow-up). Wrapped in
+        // try/catch/finally mirroring init()'s identical afterInit() pattern: a failing custom command still
         // leaves this block by throwing (the console path REJECTS, the file path
         // re-raises its own captured code after persisting its output) -- the hook
         // must still run on that path, and the original error is re-thrown
@@ -1042,7 +1038,7 @@ export abstract class BaseTerraformCommandHandler {
             customError = error;
         } finally {
             if (planFilePath) {
-                await this.afterPlanFileWritten(planFilePath, customError !== undefined);
+                await this.afterPlanFileWritten(planFilePath, customCommand.workingDirectory, customError !== undefined);
             }
         }
 
@@ -1197,6 +1193,7 @@ export abstract class BaseTerraformCommandHandler {
                 // (var files/target resources/secure var file) so the preview
                 // matches what destroy is about to do.
                 planFilePath = path.join(tempDir, `terraform-destroy-${uuidV4()}.tfplan`);
+                this.tempFileManager.track(planFilePath);
                 await this.runDestroyPlanForSummary(planFilePath, destroyCommand.workingDirectory);
             }
         }
@@ -1238,7 +1235,7 @@ export abstract class BaseTerraformCommandHandler {
         // runDestroyPlanForSummary() never touches -- redundant-but-harmless
         // (idempotent) for the task-tempfile case, which runDestroyPlanForSummary()
         // already tightened itself immediately after producing it.
-        await this.afterPlanFileWritten(planFilePath!, result !== 0);
+        await this.afterPlanFileWritten(planFilePath!, destroyCommand.workingDirectory, result !== 0);
 
         await this.publishPlanSummaryAttachment(planFilePath!, destroyCommand.workingDirectory, publishPlanSummary, tempDir, 'destroy');
 
@@ -1285,12 +1282,11 @@ export abstract class BaseTerraformCommandHandler {
             cwd: workingDirectory,
             ignoreReturnCode: true,
         });
-        // #675 follow-up: tighten planFilePath's permissions (OCI PAR backends
-        // only; no-op elsewhere) immediately after THIS sub-plan produces it --
-        // before the throw below, so a failing sub-plan (result !== 0 && !== 2)
+        // #675 follow-up: tighten planFilePath's permissions immediately after
+        // THIS sub-plan produces it -- before the throw below, so a failing sub-plan (result !== 0 && !== 2)
         // still gets the file it may have already written hardened rather than
         // skipped, mirroring init()'s own try/finally reasoning.
-        await this.afterPlanFileWritten(planFilePath, result !== 0 && result !== 2);
+        await this.afterPlanFileWritten(planFilePath, workingDirectory, result !== 0 && result !== 2);
         if (result !== 0 && result !== 2) {
             throw new Error(tasks.loc("TerraformDestroyPlanForSummaryFailed", result));
         }
@@ -1379,9 +1375,35 @@ export abstract class BaseTerraformCommandHandler {
         if (stateAddress) { terraformTool.arg(stateAddress); }
         // #675 option 3 — see workspace() above for the reasoning.
         await this.onStateTouchingCommand(stateCommand.workingDirectory);
+        if (subCommand === 'pull') {
+            if (!tasks.getBoolInput('statePullToConsole', false)) return this.pullStateToFile(terraformTool, stateCommand.workingDirectory);
+            tasks.warning(tasks.loc('StatePulledToConsole'));
+        }
         return this.commandExecutor.execWithTimeout(terraformTool, <IExecOptions>{
             cwd: stateCommand.workingDirectory
         });
+    }
+
+    /** A state holds every sensitive value in clear text, so it does not belong in the log (#1376). */
+    private async pullStateToFile(terraformTool: ToolRunner, workingDirectory: string): Promise<number> {
+        const output = await this.commandExecutor.execWithStdoutCapture(terraformTool, { cwd: workingDirectory, ignoreReturnCode: true });
+        const stderr = output.stderr.trim();
+        if (output.code !== 0) this.commandExecutor.throwCommandFailure('TerraformStatePullFailed', output.code, stderr ? [stderr] : []);
+        if (stderr) tasks.debug(stderr);
+
+        const stateFilePath = path.join(tasks.getVariable('Agent.TempDirectory') || os.tmpdir(), `terraform-state-${uuidV4()}.json`);
+        this.resultsPublisher.writeCommandOutputFile(stateFilePath, output.stdout);
+        const safeStateFilePath = this.resultsPublisher.sanitizeOutputVariableValue(stateFilePath);
+        if (safeStateFilePath) {
+            tasks.setVariable('stateFilePath', safeStateFilePath, false, true);
+        } else {
+            tasks.warning(`stateFilePath '${stateFilePath}' failed output-variable validation (length/printable-ASCII); skipping the stateFilePath output variable.`);
+        }
+        this.resultsPublisher.warnIfSensitiveOutputs(output.stdout, stateFilePath, false);
+        // Later steps read it, until the agent empties its temp directory at the end of the job.
+        this.tempFileManager.trackEmergencyOnly(stateFilePath);
+        console.log(tasks.loc('StatePulledToFile'));
+        return output.code;
     }
 
     public async fmt(): Promise<number> {

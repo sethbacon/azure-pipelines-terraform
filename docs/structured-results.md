@@ -187,6 +187,12 @@ sensitivity mask's shape does not match its value, the value is **masked fail-cl
 (never shown) and the event is recorded in the truncation notes. Redaction relies on
 Terraform correctly emitting those marks — see [`SECURITY.md`](../SECURITY.md).
 
+As a second layer, the task removes the secrets it knows itself, whether Terraform marked them
+or not: your secret pipeline variables, the values in the secure var file, and the credentials of
+the service connections. A value that is such a secret renders as `(sensitive)`; inside a longer
+text, a name or an address it is replaced by `(redacted)`. Values shorter than 4 characters are
+left alone.
+
 The State inventory is redacted the same way, against each resource's own `sensitive_values`
 mask; because state values are fully materialized, there is no unknown/known-after-apply
 case for state.

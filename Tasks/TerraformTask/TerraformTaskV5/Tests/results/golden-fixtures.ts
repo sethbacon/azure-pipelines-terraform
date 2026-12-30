@@ -19,6 +19,7 @@ export const PLAN_META: DigestBuildMeta = {
   name: 'terraform-plan',
   workingDirectory: 'infra',
   createdIso: '2026-07-15T00:00:00Z',
+  knownSecrets: [],
 };
 
 export const APPLY_META: DigestBuildMeta = {
@@ -27,6 +28,7 @@ export const APPLY_META: DigestBuildMeta = {
   name: 'terraform-apply',
   workingDirectory: 'infra',
   createdIso: '2026-07-15T00:00:00Z',
+  knownSecrets: [],
 };
 
 export interface FixtureSpec {

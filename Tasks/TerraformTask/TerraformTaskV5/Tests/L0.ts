@@ -105,6 +105,7 @@ import './results/RedactL0';
 import './results/PlanDigestL0';
 import './results/ApplyDigestL0';
 import './results/SecretScrubL0';
+import './results/RemoveKnownSecretsL0';
 import './results/GoldenFixturesL0';
 // Phase 5 (P5-WP-1): state-inventory digest builder + destroy marker, plus the
 // Phase 5 golden-fixture regression + no-leak tripwire.
@@ -128,6 +129,8 @@ import './LoggingCommandFilterL0';
 import './ReprintedOutputFilterL0';
 import './SecureVarFileGrammarL0';
 import './SubcommandArgumentsL0';
+// What a step leaves behind: attachments, the pulled state, saved plan files.
+import './SecretValuesInOutputL0';
 
 describe('Terraform Test Suite', function () {
 
@@ -1649,7 +1652,8 @@ describe('Terraform Test Suite', function () {
 
         runValidations(() => {
             assert(tr.succeeded, 'task should have succeeded');
-            assert(tr.invokedToolCount === 1, 'tool should have been invoked one time. actual: ' + tr.invokedToolCount);
+            assert(!tr.stdOutContained('"lineage"'), 'should not print the state');
+            assert(tr.stdOutContained('variable=stateFilePath;isOutput=true'), 'should name the file for later steps');
             assert(tr.errorIssues.length === 0, 'should have no errors');
             assert(tr.warningIssues.length === 0, 'should have no warnings');
             assert(tr.stdOutContained('StatePullSuccessL0 should have succeeded.'), 'Should have printed: StatePullSuccessL0 should have succeeded.');

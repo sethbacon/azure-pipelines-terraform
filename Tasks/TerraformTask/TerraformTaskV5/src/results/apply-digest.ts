@@ -11,10 +11,10 @@
 // thrown (§12.2).
 
 import { ApplyDigest, ApplyResource, Diagnostic, OutputChange } from './digest-schema';
-import { MAX_RESOURCES, MAX_DIAGNOSTICS, MAX_OUTPUTS, SOFT_MAX_DIGEST_BYTES, HARD_MAX_DIGEST_BYTES } from './caps';
-import { redactValue, newRedactContext, capDigestBytes, RedactContext } from './redact';
+import { MAX_RESOURCES, MAX_DIAGNOSTICS, MAX_OUTPUTS } from './caps';
+import { redactValue, newRedactContext, RedactContext } from './redact';
 import { scrubSecrets, sanitizeAttachmentName } from './secret-scrub';
-import { DigestBuildMeta, DigestByteLimits, capNotes } from './digest-common';
+import { DigestBuildMeta, DigestByteLimits, capNotes, finishDigest } from './digest-common';
 
 /** Apply-specific build options (diagnostic handling + the byte-cap test seam). */
 export interface ApplyDigestOptions extends DigestByteLimits {
@@ -31,15 +31,6 @@ export interface ApplyDigestOptions extends DigestByteLimits {
   includeDiagnostics?: boolean;
   /** Include scrubbed diagnostic `detail`? Safe default false (§5.4). */
   includeDiagnosticDetail?: boolean;
-  /**
-   * Secrets to string-replace out of freeform diagnostics. NOTE: the production
-   * call site passes `[]` — the task has no general readback of every value it
-   * registered via setSecret() across the provider handlers, so in production
-   * the freeform scrub relies on secret-scrub.ts's PEM/high-entropy heuristic
-   * alone (documented residual — SECURITY.md / §5.10). This parameter remains a
-   * supported input for callers/tests that DO know specific secrets.
-   */
-  knownSecrets?: string[];
 }
 
 const RES_ACTIONS = new Set(['create', 'update', 'delete', 'replace', 'read']);
@@ -58,13 +49,12 @@ interface ResAcc {
  * Build a redacted ApplyDigest from the raw `terraform apply -json` NDJSON stream.
  * @param ndjson  the raw multi-line stdout of `apply -json`
  * @param meta    provenance/identity supplied by the caller
- * @param options diagnostic-detail toggle, known secrets, byte-cap test seam
+ * @param options diagnostic-detail toggle, byte-cap test seam
  */
 export function buildApplyDigest(ndjson: string, meta: DigestBuildMeta, options?: ApplyDigestOptions): ApplyDigest {
   const ctx = newRedactContext();
   const includeDiagnostics = options?.includeDiagnostics !== false;
   const includeDetail = options?.includeDiagnosticDetail === true;
-  const knownSecrets = options?.knownSecrets ?? [];
 
   const events = parseNdjson(ndjson, ctx);
 
@@ -128,7 +118,7 @@ export function buildApplyDigest(ndjson: string, meta: DigestBuildMeta, options?
         // Always build so an error-severity diagnostic still flips the outcome
         // to 'failed' even when emission is disabled; only push (emit the
         // freeform text) when diagnostics are included (§5.10 opt-out).
-        const diag = buildDiagnostic(e, includeDetail, knownSecrets);
+        const diag = buildDiagnostic(e, includeDetail, meta.knownSecrets);
         if (diag) {
           if (diag.severity === 'error') sawErrorDiag = true;
           if (includeDiagnostics) diagnostics.push(diag);
@@ -215,7 +205,7 @@ export function buildApplyDigest(ndjson: string, meta: DigestBuildMeta, options?
   };
   finalizeTruncation(digest, ctx);
 
-  return capDigestBytes(digest, options?.softMaxBytes ?? SOFT_MAX_DIGEST_BYTES, options?.hardMaxBytes ?? HARD_MAX_DIGEST_BYTES);
+  return finishDigest(digest, meta, options);
 }
 
 // ---- parsing / accumulation helpers ----

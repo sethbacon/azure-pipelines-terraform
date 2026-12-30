@@ -15,7 +15,8 @@
 import { maskHasSensitiveLeaf } from './redact';
 
 /**
- * - `plan` / `state`: what `show -json` prints.
+ * - `plan` / `state`: what `show -json` prints. A `state` can also be the state file
+ *   itself, which `state pull` prints in its own format.
  * - `outputs`: the top-level map `output -json` prints.
  * - `no-values`: a document that holds no plan, state or output values, such as
  *   the state of an empty workspace or the result of `validate -json`.
@@ -82,6 +83,16 @@ export function scanSensitiveValues(doc: unknown): SensitiveScan {
   addValues(d.values);
   addValues(obj(d.prior_state).values);
 
+  // The state file itself. Its marks are paths into the attributes, on each instance.
+  if (isStateFile(d)) {
+    addOutputs(d.outputs);
+    for (const r of objects(d.resources)) {
+      const address = [r.module, r.mode === 'data' ? 'data' : undefined, r.type, r.name].filter((part) => typeof part === 'string').join('.');
+      objects(r.instances).forEach((instance, i) =>
+        addResource({ address: `${address}[${i}]` }, Array.isArray(instance.sensitive_attributes) && instance.sensitive_attributes.length > 0));
+    }
+  }
+
   // Plan.
   addValues(d.planned_values);
   addOutputs(d.output_changes);
@@ -108,12 +119,16 @@ function changeIsSensitive(change: Json): boolean {
   return maskHasSensitiveLeaf(change.before_sensitive) || maskHasSensitiveLeaf(change.after_sensitive);
 }
 
+function isStateFile(doc: Json): boolean {
+  return typeof doc.version === 'number' && typeof doc.lineage === 'string';
+}
+
 function kindOf(doc: unknown): TerraformJsonKind {
   if (!isObject(doc)) return 'unknown';
   const entries = Object.entries(doc);
   // First: an output may have any name, including one of the keys tested below.
   if (entries.length > 0 && entries.every(([, v]) => isObject(v) && typeof v.sensitive === 'boolean' && 'value' in v)) return 'outputs';
   if (isObject(doc.planned_values) || isObject(doc.output_changes) || Array.isArray(doc.resource_changes)) return 'plan';
-  if (isObject(doc.values)) return 'state';
+  if (isObject(doc.values) || isStateFile(doc)) return 'state';
   return entries.every(([key]) => NO_VALUES_KEYS.has(key)) ? 'no-values' : 'unknown';
 }
