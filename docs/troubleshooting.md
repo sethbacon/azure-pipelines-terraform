@@ -7,8 +7,8 @@ Common issues and their solutions when using Pipeline Tasks for Terraform.
 ## Behaviour changes that can break a pipeline that used to work
 
 Recent hardening changes turn three previously-silent conditions into failures, one changes which
-provider versions `terraform init` can select, and one stops tool output from running logging
-commands. If a pipeline that worked yesterday fails today, check here first.
+provider versions `terraform init` can select, one stops tool output from running logging
+commands, and one keeps a pulled state and saved plan files private. If a pipeline that worked yesterday fails today, check here first.
 
 ### A service connection with no authorization scheme now fails instead of running as WIF
 
@@ -95,6 +95,22 @@ as `changesPresent` and the `output` command's `TF_OUT_<output name>` variables,
 Terraform, set `allowTerraformLoggingCommands: true` on `PipelineTerraformTask@5`: the task then
 prints Terraform's output unfiltered and warns on every run. The other tasks have no
 such option.
+
+### `state pull` no longer prints the state, and saved plan files are private
+
+**Symptom:** A `state` step with `stateSubCommand: 'pull'` shows no state in its log. Or a process that
+runs as another user than the agent, for example in a container with its own user, gets a permission
+error for a plan file saved with `-out=`.
+
+**Cause:** A state and a plan file hold every variable and every sensitive value in clear text, and a
+plan file also holds the backend configuration. `pull` used to print the state to the log, where
+everyone who can read the pipeline run could read it. It now writes the state to a file. Only the
+agent's user can read that file, or a plan file that the task saved.
+
+**Fix:** Read the state from the file named by the `stateFilePath` output variable, for example
+`$(<step name>.stateFilePath)`. `statePullToConsole: true` prints it as before. Run the process that
+reads the plan file as the agent's user, or give it access in a step of your own (`chmod`), knowing
+what the file holds.
 
 ---
 

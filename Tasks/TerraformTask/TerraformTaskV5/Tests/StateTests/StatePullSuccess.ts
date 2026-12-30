@@ -17,7 +17,7 @@ let a: ma.TaskLibAnswers = <ma.TaskLibAnswers>{
     "exec": {
         "terraform state pull": {
             "code": 0,
-            "stdout": "{ \"version\": 4 }"
+            "stdout": "{ \"version\": 4, \"serial\": 1, \"lineage\": \"l\", \"outputs\": {}, \"resources\": [] }"
         }
     }
 };

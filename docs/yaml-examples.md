@@ -1133,7 +1133,9 @@ With `outputFormat: 'json'` the state is checked for sensitive values in the sam
 
 `stateSubCommand` is `list`, `show`, `rm`, `mv`, `replace-provider`, `pull` or `push`. `stateAddress` is passed to Terraform as a single argument, so sub-commands that take two addresses (`mv`, `replace-provider`) take them in `commandOptions` instead. These sub-commands change the real state: add `-dry-run` to `commandOptions` to preview `mv` and `rm` first.
 
-`pull` prints the whole state, including sensitive values, to the job log, and `push` overwrites the remote state with a local file (`stateAddress` is the path of that file), so neither has an example here.
+`pull` writes the whole state to a file that only the agent's user can read, not to the log, because a state holds every sensitive value in clear text. Give the step a `name` and read the path from its `stateFilePath` output variable; the agent deletes the file at the end of the job. `statePullToConsole: true` prints the state to the log instead, where everyone who can read the pipeline run can read those values.
+
+`push` overwrites the remote state with a local file (`stateAddress` is the path of that file), so it has no example here.
 
 ```yaml
 - task: PipelineTerraformTask@5
@@ -1150,6 +1152,18 @@ With `outputFormat: 'json'` the state is checked for sensitive values in the sam
     command: 'state'
     stateSubCommand: 'show'
     stateAddress: 'azurerm_resource_group.main'
+
+- task: PipelineTerraformTask@5
+  name: tfstate
+  displayName: 'Terraform State Pull'
+  inputs:
+    provider: 'azurerm'
+    command: 'state'
+    stateSubCommand: 'pull'
+    statePullToConsole: false # default; true prints every sensitive value in the state to the log
+
+- script: jq -r '.serial' "$(tfstate.stateFilePath)"
+  displayName: 'Read the serial of the state'
 
 - task: PipelineTerraformTask@5
   displayName: 'Terraform State Remove'

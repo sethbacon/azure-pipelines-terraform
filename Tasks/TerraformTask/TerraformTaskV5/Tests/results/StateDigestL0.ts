@@ -16,6 +16,7 @@ const META: DigestBuildMeta = {
   name: 'terraform-state',
   workingDirectory: 'infra',
   createdIso: '2026-07-15T00:00:00Z',
+  knownSecrets: [],
 };
 
 /** Minimal `terraform show -json` STATE envelope around a root_module. */

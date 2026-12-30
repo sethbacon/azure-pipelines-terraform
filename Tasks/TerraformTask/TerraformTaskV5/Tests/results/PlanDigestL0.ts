@@ -9,6 +9,7 @@ const META: DigestBuildMeta = {
   name: 'terraform-plan',
   workingDirectory: 'infra',
   createdIso: '2026-07-15T00:00:00Z',
+  knownSecrets: [],
 };
 
 function change(overrides: Record<string, unknown>) {

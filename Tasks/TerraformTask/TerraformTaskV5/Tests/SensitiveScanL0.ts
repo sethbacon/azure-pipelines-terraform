@@ -7,7 +7,7 @@ import { scanSensitiveValues, SensitiveScan } from '../src/results/sensitive-sca
  *
  * The shapes below were taken from terraform 1.17.2 (`show -json` of a plan, of a
  * state and of an empty workspace, `output -json`, `validate -json`, `version
- * -json`, `providers schema -json`), reduced to the parts the scan reads. Each
+ * -json`, `providers schema -json`, `state pull`), reduced to the parts the scan reads. Each
  * plan case marks exactly ONE place, so removing the code that reads that place
  * fails the case with its name.
  */
@@ -48,6 +48,33 @@ describe('scanSensitiveValues', () => {
 
         it('reports nothing for a state without marks', () => {
             const s = scanSensitiveValues(state({ outputs: { app_name: { sensitive: false, value: 'v' } }, root_module: { resources: [resource('a.a', {})] } }));
+            assert.strictEqual(s.kind, 'state');
+            assert.deepStrictEqual(found(s), [0, 0, 0]);
+        });
+    });
+
+    describe('state file', () => {
+        const file = (extra: Record<string, unknown>) =>
+            ({ version: 4, terraform_version: '1.17.2', serial: 1, lineage: 'l', outputs: {}, resources: [], check_results: null, ...extra });
+        const MARK = [[{ type: 'get_attr', value: 'input' }]];
+        const entry = (name: string, ...sensitive_attributes: unknown[]) =>
+            ({ mode: 'managed', type: 'terraform_data', name, instances: sensitive_attributes.map(marks => ({ attributes: { input: 'v' }, sensitive_attributes: marks })) });
+
+        it('finds a sensitive output and names it', () => {
+            const s = scanSensitiveValues(file({ outputs: { pw: { value: 'v', type: 'string', sensitive: true }, open: { value: 'v', type: 'string' } } }));
+            assert.strictEqual(s.kind, 'state');
+            assert.deepStrictEqual(s.outputs, ['pw']);
+        });
+
+        it('counts every instance with a sensitive attribute, also when modules use the same name', () => {
+            const s = scanSensitiveValues(file({ resources: [
+                entry('a', MARK, [], MARK), { ...entry('a', MARK), module: 'module.m' }, { ...entry('a', MARK), mode: 'data' }, entry('b', [], undefined),
+            ] }));
+            assert.deepStrictEqual(found(s), [0, 0, 4]);
+        });
+
+        it('reports nothing for one without marks', () => {
+            const s = scanSensitiveValues(file({}));
             assert.strictEqual(s.kind, 'state');
             assert.deepStrictEqual(found(s), [0, 0, 0]);
         });
@@ -128,7 +155,8 @@ describe('scanSensitiveValues', () => {
 
     it('does not claim to have read anything else', () => {
         for (const doc of [null, 'a single output value', 7, [], [{ sensitive: false, value: 'v' }],
-            { format_version: '9.0', something_new: { secret: 'v' } }, { values: 'not an object' }, { outputs: { pw: { sensitive: true } } }]) {
+            { format_version: '9.0', something_new: { secret: 'v' } }, { values: 'not an object' }, { outputs: { pw: { sensitive: true } } },
+            { version: 4 }, { lineage: 'l' }]) {
             assert.strictEqual(scanSensitiveValues(doc).kind, 'unknown', JSON.stringify(doc));
         }
     });

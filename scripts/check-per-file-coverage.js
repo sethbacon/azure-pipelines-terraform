@@ -82,6 +82,9 @@ const SECURITY_TIER = new Set([
     // layer before diagnostic text becomes a build-visible (not secret-masked)
     // attachment; belongs in the same tier as redact.js it sits beside.
     'Tasks/TerraformTask/TerraformTaskV5/src/results/secret-scrub.js',
+    // The list of secrets that the attachments are searched for. A source it leaves out
+    // is published.
+    'Tasks/TerraformTask/TerraformTaskV5/src/known-secrets.js',
     // Decides whether a plan, state or output document may be printed or left on
     // disk without a warning. A place it does not read is a value nobody is told
     // about.

@@ -23,12 +23,10 @@ import {
   MAX_ATTR_CHANGES_PER_RESOURCE,
   MAX_OUTPUTS,
   MAX_DRIFT,
-  SOFT_MAX_DIGEST_BYTES,
-  HARD_MAX_DIGEST_BYTES,
 } from './caps';
-import { redactValue, newRedactContext, deepEqual, capDigestBytes, RedactContext } from './redact';
+import { redactValue, newRedactContext, deepEqual, RedactContext } from './redact';
 import { sanitizeAttachmentName } from './secret-scrub';
-import { DigestBuildMeta, DigestByteLimits, capNotes } from './digest-common';
+import { DigestBuildMeta, DigestByteLimits, capNotes, finishDigest } from './digest-common';
 
 /** Plan-specific build options (destroy marker + the byte-cap test seam). */
 export interface PlanDigestOptions extends DigestByteLimits {
@@ -150,7 +148,7 @@ export function buildPlanDigest(plan: unknown, meta: DigestBuildMeta, options?: 
   };
   finalizeTruncation(digest, ctx);
 
-  return capDigestBytes(digest, options?.softMaxBytes ?? SOFT_MAX_DIGEST_BYTES, options?.hardMaxBytes ?? HARD_MAX_DIGEST_BYTES);
+  return finishDigest(digest, meta, options);
 }
 
 function buildPlanResource(rc: unknown, ctx: RedactContext): PlanResource | null {

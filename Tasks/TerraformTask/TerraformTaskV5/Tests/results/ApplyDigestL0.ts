@@ -8,6 +8,7 @@ const META: DigestBuildMeta = {
   toolName: 'terraform',
   name: 'terraform-apply',
   createdIso: '2026-07-15T00:00:00Z',
+  knownSecrets: [],
 };
 
 function line(o: unknown): string {
@@ -135,7 +136,7 @@ describe('buildApplyDigest', () => {
     const diagLine = line({ type: 'diagnostic', diagnostic: { severity: 'error', summary: 'bad password: SEKRET_pw_value', detail: 'the password SEKRET_pw_value failed', address: 'r.bad' } });
 
     it('omits detail by default (safe mode) and scrubs the known secret from summary', () => {
-      const d = buildApplyDigest(diagLine, META, { knownSecrets: ['SEKRET_pw_value'] });
+      const d = buildApplyDigest(diagLine, { ...META, knownSecrets: ['SEKRET_pw_value'] });
       assert.strictEqual(d.diagnostics.length, 1);
       assert.strictEqual(d.diagnostics[0].detail, undefined);
       assert.ok(!d.diagnostics[0].summary.includes('SEKRET_pw_value'));
@@ -144,7 +145,7 @@ describe('buildApplyDigest', () => {
     });
 
     it('includes scrubbed detail when includeDiagnosticDetail is set', () => {
-      const d = buildApplyDigest(diagLine, META, { knownSecrets: ['SEKRET_pw_value'], includeDiagnosticDetail: true });
+      const d = buildApplyDigest(diagLine, { ...META, knownSecrets: ['SEKRET_pw_value'] }, { includeDiagnosticDetail: true });
       assert.ok(d.diagnostics[0].detail !== undefined);
       assert.ok(!d.diagnostics[0].detail!.includes('SEKRET_pw_value'));
     });

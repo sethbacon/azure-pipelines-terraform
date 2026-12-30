@@ -28,7 +28,8 @@
                 "changesPresent",
                 "destroyChangesPresent",
                 "showFilePath",
-                "customFilePath"
+                "customFilePath",
+                "stateFilePath"
             ]
         }
     },
@@ -387,7 +388,7 @@
             "label": "State sub-command",
             "visibleRule": "command = state",
             "required": true,
-            "helpMarkDown": "The state sub-command to run.",
+            "helpMarkDown": "The state sub-command to run. `pull` writes the complete state, which holds every sensitive value in clear text, to a file that only the agent's user can read, and sets its path in the `stateFilePath` output variable.",
             "options": {
                 "list": "list",
                 "pull": "pull",
@@ -397,6 +398,15 @@
                 "show": "show",
                 "replace-provider": "replace-provider"
             }
+        },
+        {
+            "name": "statePullToConsole",
+            "type": "boolean",
+            "label": "Print the pulled state to the log",
+            "defaultValue": "false",
+            "visibleRule": "command = state && stateSubCommand = pull",
+            "required": false,
+            "helpMarkDown": "<b>Security-sensitive.</b> Print the state to the log instead of writing it to a file. Passwords, keys and connection strings in the state appear there in clear text for everyone who can read the pipeline run, and for as long as the log is kept."
         },
         {
             "name": "stateAddress",
@@ -508,8 +518,8 @@
             "label": "Fail when sensitive outputs would be retained",
             "defaultValue": "false",
             "required": false,
-            "visibleRule": "command = output || command = show",
-            "helpMarkDown": "Fail the task (instead of only warning) when the JSON file written by the `output` command, or by `show` with JSON output to a file, contains Terraform outputs declared `sensitive = true` in cleartext and the file would be retained on disk for the rest of the job. For `show` this covers a plan (including the values it replaces) and the current state, applies to JSON output to the console too, where the step fails before anything is printed, and also fails when the task cannot read the JSON as a plan or a state. Sensitive resource attributes and input variables only cause a warning. On a strict failure the just-written file is deleted at the end of the step so the cleartext values are not left behind. For the `output` command, also enabling `cleanupOutputFile` keeps this a warning, since the file is deleted at the end of the step anyway. Note that this detection -- like the secret-masking of the auto-exported `TF_OUT_<name>` pipeline variables -- relies entirely on the module declaring its outputs `sensitive = true`: an output the module author forgot to mark sensitive is exported as an unmasked pipeline variable and is not detected here."
+            "visibleRule": "command = output || command = show || command = state",
+            "helpMarkDown": "Fail the task (instead of only warning) when the JSON file written by the `output` command, or by `show` with JSON output to a file, contains Terraform outputs declared `sensitive = true` in cleartext and the file would be retained on disk for the rest of the job. For `show` this covers a plan (including the values it replaces) and the current state, applies to JSON output to the console too, where the step fails before anything is printed, and also fails when the task cannot read the JSON as a plan or a state. It also covers the file that `state` with the `pull` sub-command writes. Sensitive resource attributes and input variables only cause a warning. On a strict failure the just-written file is deleted at the end of the step so the cleartext values are not left behind. For the `output` command, also enabling `cleanupOutputFile` keeps this a warning, since the file is deleted at the end of the step anyway. Note that this detection -- like the secret-masking of the auto-exported `TF_OUT_<name>` pipeline variables -- relies entirely on the module declaring its outputs `sensitive = true`: an output the module author forgot to mark sensitive is exported as an unmasked pipeline variable and is not detected here."
         },
         {
             "name": "publishApplyResults",
@@ -1380,6 +1390,10 @@
             "description": "The location of the file containing the terraform custom command output.<br><br>Note: This variable will only be set if 'command' is 'custom' and 'outputTo' is 'file'."
         },
         {
+            "name": "stateFilePath",
+            "description": "The location of the file that holds the complete state, including sensitive values in clear text. The agent deletes it at the end of the job.<br><br>Note: This variable will only be set if 'command' is 'state', 'stateSubCommand' is 'pull' and 'statePullToConsole' is not set."
+        },
+        {
             "name": "policyResult",
             "description": "Set when 'publishPolicyResults' is enabled: 'passed' when every reported Terraform Policy outcome passed or was not yet known, 'failed' when any failed (at any enforcement level, or because the policy engine could not start), 'none' when Terraform reported no policy outcome."
         },
@@ -1406,6 +1420,11 @@
         "ShowUncheckedOutputStrictFailure": "%s could not be checked for sensitive outputs, because it is not JSON that this task can read as a plan or a state, and 'failOnSensitiveOutputs' is enabled; the file will be deleted at the end of this step. Disable 'failOnSensitiveOutputs' to downgrade this to a warning.",
         "ShowUncheckedOutputConsoleStrictFailure": "The captured 'terraform show -json' output could not be checked for sensitive outputs, because it is not JSON that this task can read as a plan or a state, and 'failOnSensitiveOutputs' is enabled; failing before the output is echoed to the console. Disable 'failOnSensitiveOutputs' to downgrade this to a warning.",
         "TerraformLoggingCommandsAllowed": "allowTerraformLoggingCommands is true: logging commands that terraform, its providers or its provisioners print reach the agent unfiltered, so any value that appears in terraform's output can set pipeline variables or change this task's result.",
+        "PlanFileNotFound": "Could not restrict access to the saved plan file: nothing exists at '%s'. A plan file in another place keeps the agent's default permissions, and it holds variables, sensitive values and the backend configuration in clear text.",
+        "PlanFileNotRestricted": "Could not restrict access to the saved plan file '%s', which holds variables, sensitive values and the backend configuration in clear text: %s",
+        "StatePulledToConsole": "'statePullToConsole' is set: the complete state, with every sensitive value in clear text, is written to the log, where everyone who can read this pipeline run can read it.",
+        "StatePulledToFile": "The state was written to a file that only the agent's user can read, not to the log, because it holds sensitive values in clear text. Later steps of this job find the file through the output variable 'stateFilePath'.",
+        "TerraformStatePullFailed": "terraform state pull failed with exit code %s.",
         "TerraformCommandTimedOut": "Terraform command timed out after %d minute(s) and was terminated. Increase 'commandTimeoutMinutes' if this operation is expected to take longer.",
         "TerraformAzLoginTimedOut": "'az login'/'az account set' timed out after %d minute(s) and was terminated. This call is expected to complete quickly; a hang usually indicates the Azure CLI is unresponsive or an identity/metadata endpoint (e.g. for managed identity) is unreachable.",
         "TerraformFmtNotFormatted": "%d file(s) are not correctly formatted; run terraform fmt",

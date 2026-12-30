@@ -11,7 +11,10 @@
 // this file is intentionally NOT part of the src/results <-> src/tab
 // byte-identical parity family (scripts/check-shared-modules.js).
 
-import { MAX_NOTES } from './caps';
+import { MAX_NOTES, SOFT_MAX_DIGEST_BYTES, HARD_MAX_DIGEST_BYTES } from './caps';
+import { Digest } from './digest-schema';
+import { capDigestBytes } from './redact';
+import { removeKnownSecrets } from './secret-scrub';
 
 /** Identity/provenance a caller supplies; kept out of the raw Terraform JSON. */
 export interface DigestBuildMeta {
@@ -23,6 +26,8 @@ export interface DigestBuildMeta {
   job?: string;
   /** Injected/agent-provided timestamp — never Date.now() (§2.6). */
   createdIso: string;
+  /** Values to remove from the finished digest wherever they occur. Never part of it. */
+  knownSecrets: string[];
 }
 
 /** Optional test seam for the digest-level byte ceilings; production omits it. */
@@ -38,4 +43,13 @@ export function capNotes(notes: string[]): string[] {
   if (notes.length <= MAX_NOTES) return [...notes];
   const dropped = notes.length - MAX_NOTES;
   return [...notes.slice(0, MAX_NOTES), `truncation notes capped at ${MAX_NOTES} (${dropped} more not shown)`];
+}
+
+/**
+ * The last step of all three builders. Terraform's sensitivity marks cover only what a
+ * configuration or provider marks, so the literal values the task knows to be secret are
+ * removed here too (#1378), before the size caps, because the marker can be longer.
+ */
+export function finishDigest<T extends Digest>(digest: T, meta: DigestBuildMeta, limits?: DigestByteLimits): T {
+  return capDigestBytes(removeKnownSecrets(digest, meta.knownSecrets), limits?.softMaxBytes ?? SOFT_MAX_DIGEST_BYTES, limits?.hardMaxBytes ?? HARD_MAX_DIGEST_BYTES);
 }

@@ -25,11 +25,9 @@ import {
   MAX_STATE_RESOURCES,
   MAX_STATE_ATTRS_PER_RESOURCE,
   MAX_OUTPUTS,
-  SOFT_MAX_DIGEST_BYTES,
-  HARD_MAX_DIGEST_BYTES,
 } from './caps';
-import { redactValue, newRedactContext, capDigestBytes, RedactContext } from './redact';
-import { DigestBuildMeta, DigestByteLimits, capNotes } from './digest-common';
+import { redactValue, newRedactContext, RedactContext } from './redact';
+import { DigestBuildMeta, DigestByteLimits, capNotes, finishDigest } from './digest-common';
 import { sanitizeAttachmentName } from './secret-scrub';
 
 // State has no unknown/after-apply values — everything is materialized (spec
@@ -102,7 +100,7 @@ export function buildStateDigest(state: unknown, meta: DigestBuildMeta, options?
   };
   finalizeTruncation(digest, ctx);
 
-  return capDigestBytes(digest, options?.softMaxBytes ?? SOFT_MAX_DIGEST_BYTES, options?.hardMaxBytes ?? HARD_MAX_DIGEST_BYTES);
+  return finishDigest(digest, meta, options);
 }
 
 /**

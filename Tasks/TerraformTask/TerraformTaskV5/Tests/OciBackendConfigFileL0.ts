@@ -588,7 +588,7 @@ describe('OCI saved plan file default-secure permission tightening (#675 follow-
         const planFilePath = writePermissivePlanFile();
         const handler = new TerraformCommandHandlerOCI();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protected method
-        await (handler as any).afterPlanFileWritten(planFilePath, false);
+        await (handler as any).afterPlanFileWritten(planFilePath, '', false);
 
         assert.ok(fs.existsSync(planFilePath), 'tightening must not delete the plan file');
         if (process.platform !== 'win32') {
@@ -600,7 +600,7 @@ describe('OCI saved plan file default-secure permission tightening (#675 follow-
         const planFilePath = writePermissivePlanFile();
         const handler = new TerraformCommandHandlerOCI();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protected method
-        await (handler as any).afterPlanFileWritten(planFilePath, true);
+        await (handler as any).afterPlanFileWritten(planFilePath, '', true);
 
         if (process.platform !== 'win32') {
             assert.strictEqual(fs.statSync(planFilePath).mode & 0o777, 0o600, 'a plan file already written before a failing plan/destroy command must still be tightened, best-effort');
@@ -611,7 +611,7 @@ describe('OCI saved plan file default-secure permission tightening (#675 follow-
         const planFilePath = path.join(scratchDir, 'never-written.tfplan');
         const handler = new TerraformCommandHandlerOCI();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protected method
-        await (handler as any).afterPlanFileWritten(planFilePath, true);
+        await (handler as any).afterPlanFileWritten(planFilePath, '', true);
 
         assert.ok(!fs.existsSync(planFilePath), 'afterPlanFileWritten() must not (re-)create a plan file that was never written');
     });
