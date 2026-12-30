@@ -1,7 +1,6 @@
 import tl = require('azure-pipelines-task-lib');
-import { execFileSync } from 'child_process';
 import { TerraformCommandHandlerAzureRM } from '../../src/azure-terraform-command-handler';
-import { cleanupScratchFixture, realTerraformInit } from './smoke-helpers';
+import { cleanupScratchFixture, realTerraform, realTerraformInit } from './smoke-helpers';
 
 async function run(): Promise<void> {
     const workingDirectory = tl.getInput('workingDirectory')!;
@@ -9,7 +8,7 @@ async function run(): Promise<void> {
         realTerraformInit(workingDirectory);
         // Real saved plan to apply, created directly (bypassing the task) so
         // this scenario tests ONLY apply()'s own argv-build.
-        execFileSync('terraform', ['plan', '-out=x.tfplan', '-no-color'], { cwd: workingDirectory, stdio: 'pipe' });
+        realTerraform(workingDirectory, ['plan', '-out=x.tfplan', '-no-color']);
 
         const handler = new TerraformCommandHandlerAzureRM();
         const response = await handler.apply();

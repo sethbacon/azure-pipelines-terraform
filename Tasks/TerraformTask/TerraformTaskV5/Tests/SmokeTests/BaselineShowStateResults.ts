@@ -13,7 +13,7 @@ tr.setInput('command', 'show');
 tr.setInput('workingDirectory', scratchDir);
 tr.setInput('environmentServiceNameAzureRM', 'AzureRM');
 tr.setInput('outputTo', 'console');
-tr.setInput('outputFormat', 'json');
+tr.setInput('outputFormat', 'default');
 tr.setInput('publishStateResults', 'my-state-results');
 
 setFakeAzureServiceConnectionEnv();

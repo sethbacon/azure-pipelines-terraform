@@ -28,7 +28,7 @@ process.env['ENDPOINT_DATA_OCI_REGION'] = 'us-ashburn-1';
 process.env['ENDPOINT_DATA_OCI_FINGERPRINT'] = 'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99';
 process.env['ENDPOINT_DATA_OCI_PRIVATEKEY'] = TEST_OCI_PRIVATE_KEY_SPACES;
 
-tr.registerMock('crypto', { randomUUID: () => '123' });
+tr.registerMock('crypto', { randomUUID: () => '123', createPrivateKey: require('crypto').createPrivateKey });
 
 let a: ma.TaskLibAnswers = <ma.TaskLibAnswers>{
     "which": {

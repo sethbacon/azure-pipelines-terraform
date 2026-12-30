@@ -237,7 +237,7 @@ describe('Terraform Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have errors');
+            assert(tr.errorIssues.some((e) => e.includes('Unrecognized authorization scheme')), 'should fail with "Unrecognized authorization scheme". errors: ' + tr.errorIssues);
             assert(tr.stdOutContained('AzureInitSuccessMalformedAuthenticationSchemeL0 should have failed.'), 'Should have printed: AzureInitSuccessMalformedAuthenticationSchemeL0 should have failed.');
         }, tr);
     });
@@ -1443,7 +1443,7 @@ describe('Terraform Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have errors');
+            assert(tr.errorIssues.some((e) => e.includes('OCI PAR URL must use HTTPS scheme')), 'should fail with "OCI PAR URL must use HTTPS scheme". errors: ' + tr.errorIssues);
             assert(tr.stdOutContained('OCIInitFailInvalidParUrlL0 should have failed.'), 'Should have printed: OCIInitFailInvalidParUrlL0 should have failed.');
         }, tr);
     });
@@ -1888,7 +1888,7 @@ describe('Terraform Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have errors');
+            assert(tr.errorIssues.some((e) => e.includes('OCI identity domain URL must use HTTPS scheme')), 'should fail with "OCI identity domain URL must use HTTPS scheme". errors: ' + tr.errorIssues);
             assert(tr.stdOutContained('OCIPlanWIFFailInvalidDomainUrlL0 should have failed.'), 'Should have printed: OCIPlanWIFFailInvalidDomainUrlL0 should have failed.');
         }, tr);
     });
@@ -2158,6 +2158,20 @@ describe('Terraform Test Suite', function () {
             assert(tr.invokedToolCount === 0, 'the output -json capture is silent -- no [command] line is echoed (#492). actual: ' + tr.invokedToolCount);
             assert(tr.errorIssues.length === 0, 'should have no errors');
             assert(tr.stdOutContained('GCPOutputSuccessL0 should have succeeded.'), 'Should have printed: GCPOutputSuccessL0 should have succeeded.');
+        }, tr);
+    });
+
+    it('oci output should succeed', async () => {
+        let tp = path.join(__dirname, './OutputTests/OCIOutputSuccess.js');
+        let tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
+
+        await tr.runAsync();
+
+        runValidations(() => {
+            assert(tr.succeeded, 'task should have succeeded');
+            assert(tr.invokedToolCount === 0, 'the output -json capture is silent -- no [command] line is echoed (#492). actual: ' + tr.invokedToolCount);
+            assert(tr.errorIssues.length === 0, 'should have no errors');
+            assert(tr.stdOutContained('OCIOutputSuccessL0 should have succeeded.'), 'Should have printed: OCIOutputSuccessL0 should have succeeded.');
         }, tr);
     });
 
@@ -3223,7 +3237,7 @@ describe('Terraform Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('UnknownProviderL0 should have failed.')), 'should fail with "UnknownProviderL0 should have failed.". errors: ' + tr.errorIssues);
         }, tr);
     });
 

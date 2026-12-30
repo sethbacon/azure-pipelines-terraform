@@ -42,14 +42,14 @@ describe('TerraformDocs Test Suite', function () {
     });
   }
 
-  function expectFailure(file: string) {
+  function expectFailure(file: string, reason: string) {
     it(file, async () => {
       const tp = path.join(__dirname, `${file}.js`);
       const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
       await tr.runAsync();
       runValidations(() => {
         assert(tr.failed, 'task should have failed');
-        assert(tr.errorIssues.length > 0, 'should have an error issue');
+        assert(tr.errorIssues.some((e) => e.includes(reason)), `should fail with "${reason}". errors: ${tr.errorIssues}`);
       }, tr);
     });
   }
@@ -138,6 +138,6 @@ describe('TerraformDocs Test Suite', function () {
       assert(!/TerraformDocsOutdated/.test(errors), 'a non-check failure must not claim outdated docs, got: ' + errors);
     }, tr);
   });
-  expectFailure('UnsupportedFormatterFail');
-  expectFailure('ConfigFileNotFoundFail');
+  expectFailure('UnsupportedFormatterFail', 'Unsupported terraform-docs formatter: bogus');
+  expectFailure('ConfigFileNotFoundFail', 'terraform-docs config file not found');
 });

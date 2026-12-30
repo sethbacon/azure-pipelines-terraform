@@ -55,6 +55,8 @@ jobs:
         run: node scripts/check-versions.js
       - name: Validate task list consistency
         run: node scripts/check-task-list.js
+      - name: Verify that a suite uses every test file
+        run: node scripts/check-test-files.js
       - name: Validate the settable-variable allowlists
         # Fails when a task sets, or documents, an output variable that its own
         # restrictions.settableVariables list does not allow: the agent drops it
@@ -81,6 +83,8 @@ jobs:
         run: node scripts/test-bump-minor-versions.js
       - name: Self-test check-task-list.js
         run: node scripts/test-check-task-list.js
+      - name: Self-test check-test-files.js
+        run: node scripts/test-check-test-files.js
       - name: Self-test check-settable-variables.js
         run: node scripts/test-check-settable-variables.js
       - name: Self-test check-yaml-examples.js
@@ -401,6 +405,15 @@ jobs:
           terraform_version: "1.15.7"
           terraform_wrapper: false
       - name: Run real-terraform smoke tests
+        run: npm run test:smoke
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+      - name: Run the smoke tests with OpenTofu
+        env:
+          SMOKE_BINARY: tofu
         run: npm run test:smoke
 
   # Stable required-status-check context for the V5 smoke matrix, mirroring

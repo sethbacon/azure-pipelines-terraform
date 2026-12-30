@@ -74,22 +74,22 @@ describe('TerraformPolicyCheck Test Suite', function () {
         });
     }
 
-    function expectFailure(file: string) {
+    function expectFailure(file: string, reason: string) {
         it(file, async () => {
             const tp = path.join(__dirname, `${file}.js`);
             const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
             await tr.runAsync();
             runValidations(() => {
                 assert(tr.failed, 'task should have failed');
-                assert(tr.errorIssues.length > 0, 'should have an error issue');
+                assert(tr.errorIssues.some((e) => e.includes(reason)), `should fail with "${reason}". errors: ${tr.errorIssues}`);
             }, tr);
         });
     }
 
     // --- OPA engine ---
     expectSuccess('OpaPassPath');
-    expectFailure('OpaFailPath');
-    expectFailure('OpaFailDefined');
+    expectFailure('OpaFailPath', 'Policy check failed with 2 violation(s)');
+    expectFailure('OpaFailDefined', 'Policy check failed with 1 violation(s)');
 
     it('OpaFailNonEmptyScalarDecision — a scalar decision under the default nonEmpty failMode fails loudly instead of passing (audit id19)', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'OpaFailNonEmptyScalarDecision.js'));
@@ -127,10 +127,10 @@ describe('TerraformPolicyCheck Test Suite', function () {
 
     // --- Sentinel engine (enforcement levels) ---
     expectSuccess('SentinelPassPath');
-    expectFailure('SentinelHardFail');
+    expectFailure('SentinelHardFail', 'Policy check failed with 1 violation(s)');
     expectSuccess('SentinelAdvisoryWarn');
     expectSuccess('SentinelSoftOverride');
-    expectFailure('SentinelUnrecognizedExitFail');
+    expectFailure('SentinelUnrecognizedExitFail', 'Sentinel exited with an unrecognized code (137)');
 
     it('SentinelLoggingCommandsBlocked — logging commands in engine output never reach the agent', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'SentinelLoggingCommandsBlocked.js'));
@@ -273,7 +273,7 @@ describe('TerraformPolicyCheck Test Suite', function () {
 
     // --- Policy source ---
     expectSuccess('GitSourceClone');
-    expectFailure('InsecureGitUrlReject');
+    expectFailure('InsecureGitUrlReject', 'InsecureUrlRejected');
 
     it('GitShaCheckout — SHA checkout succeeds and masks the policy repo token', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'GitShaCheckout.js'));
@@ -321,7 +321,7 @@ describe('TerraformPolicyCheck Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('git failed with return code: 128')), 'should fail with "git failed with return code: 128". errors: ' + tr.errorIssues);
             // The clone dir must be registered for cleanup as soon as its path is
             // computed, before the clone that can throw -- not only after a
             // successful clone -- so a failed clone doesn't leak the temp dir

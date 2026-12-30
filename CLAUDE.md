@@ -477,6 +477,8 @@ Tests are in `Tasks/TerraformTask/TerraformTaskV5/Tests/` and follow a mock-runn
 - `<Name>.ts` - test data/mock setup (mock runner)
 - `<Name>L0.ts` - the actual mocha test using `MockTestRunner`
 
+`scripts/check-test-files.js` fails CI for a file under `Tests/` that no suite reaches: a scenario without its `it` block looks like coverage and never runs.
+
 Tests are organized by command x provider: `InitTests/`, `PlanTests/`, `ApplyTests/`, `DestroyTests/`, `MultipleProviderTests/`, `ValidateTests/`, `WorkspaceTests/`, `StateTests/`, `FmtTests/`, `GetTests/`, `TestCommandTests/`, `ShowTests/`, `OutputTests/`, `CustomTests/`, `ImportTests/`, `ForceUnlockTests/`, `RefreshTests/`. `Tests/results/` holds pure-logic tests for the `src/results/` digest builders/redaction (`RedactL0.ts`, `PlanDigestL0.ts`, `ApplyDigestL0.ts`, `StateDigestL0.ts` (Phase 5), `SecretScrubL0.ts`, `RemoveKnownSecretsL0.ts`, `GoldenFixturesL0.ts`, `Phase5GoldenFixturesL0.ts`); `Tests/fixtures/` holds the scrubbed golden `show -json`/`apply -json` corpus and its `.expected.json` digests, including the Phase 5 `state-*.json`/`plan-destroy-marked.expected.json` fixtures.
 
 ### Personal dev publishing
@@ -586,7 +588,8 @@ CI and local development both target Node 24 LTS (Active LTS, EOL April 2028).
 After the unit tests, each task's CI leg runs the compiled `src/index.js` through `scripts/smoke-compiled-task.js`:
 the suites mock most dependencies, so only this step notices one that does not load. The exit code alone
 cannot show it, because `azure-pipelines-task-lib` records an uncaught load error and lets the process
-exit 0. `scripts/test-smoke-compiled-task.js` proves the check.
+exit 0. `scripts/test-smoke-compiled-task.js` proves the check. `release.yml` repeats it over the packaged
+tree, the only one without development dependencies.
 
 ## Supported Providers
 
@@ -615,7 +618,7 @@ exit 0. `scripts/test-smoke-compiled-task.js` proves the check.
 
 **`main` branch:**
 
-- Required status checks (strict — branch must be up-to-date): the complete `unit-test.yml` matrix (29 contexts) — `Check Version Consistency`, `Check Shared Module Parity`, every `Build and Test *` job on both `ubuntu-latest` and `windows-2025` (V5, Installer V1, Provider Mirror V1, Module Publish V1, Policy Agent Installer V1, Policy Check V1, Drift Report V1, terraform-docs Installer V1, terraform-docs V1, Markdown2Html V1, Publish KB Article V1), `Build and Test V5 Smoke`, `Build and Test Tab`, `Workflow Security`, `Workflow Security Record`, and `Release PR Minor Bumps` (the pr-checks.yml merge gate — a fast no-op pass on non-release PRs, and the layer-2 backstop that keeps an un-bumped Release PR from merging if the auto-bump workflow is ever broken). Pinned to the GitHub Actions app (`app_id` 15368). Add both matrix legs of any new task's job here when introducing a task.
+- Required status checks (strict — branch must be up-to-date): the complete `unit-test.yml` matrix — `Check Version Consistency`, `Check Shared Module Parity`, every `Build and Test *` job on both `ubuntu-latest` and `windows-2025` (V5, Installer V1, Provider Mirror V1, Module Publish V1, Policy Agent Installer V1, Policy Check V1, Drift Report V1, terraform-docs Installer V1, terraform-docs V1, Markdown2Html V1, Publish KB Article V1), `Build and Test V5 Smoke`, `Build and Test Tab`, and `Release PR Minor Bumps` (the pr-checks.yml merge gate — a fast no-op pass on non-release PRs, and the layer-2 backstop that keeps an un-bumped Release PR from merging if the auto-bump workflow is ever broken); the security gates `Analyze TypeScript`, `Dependency Review`, `Workflow Security / Workflow schema (actionlint)`, `Workflow Security / Zizmor (workflow security lint)`, `replay / replay` and `workflow-hardening / Workflow hardening`; and `Conventional PR Title`, `Breaking-change footers survive the squash`, `release-please can read the merged commit`, `Release PR closes only what it completes`. Pinned to the GitHub Actions app (`app_id` 15368). Add both matrix legs of any new task's job here when introducing a task.
 - Required pull request reviews: 1 approving review, dismiss stale reviews, require code owner review
 - Enforce admins: no (admin/owner can bypass review requirements as sole maintainer)
 - Required linear history: yes (squash/rebase only, no merge commits)
@@ -623,7 +626,7 @@ exit 0. `scripts/test-smoke-compiled-task.js` proves the check.
 - Force pushes: blocked
 - Branch deletion: blocked
 
-These settings are documented here in prose, so they are re-verified automatically, not just written down: the `verify-branch-protection` job in `weekly-security.yml` reads `main`'s live branch protection via the GitHub API (needs a token scoped with `administration:read`, minted from the `RELEASE_DISPATCH_APP` installation) and fails the scheduled run (filing an issue) if the required-status-checks strictness, review count/dismiss-stale/code-owner settings, enforce-admins, linear-history, conversation-resolution, or force-push/deletion rules drift from what is written above. It deliberately does not diff the exact list of 29 required-status-check contexts — that list changes with ordinary task additions — only the structural settings.
+These settings are documented here in prose, so they are re-verified automatically, not just written down: the `verify-branch-protection` job in `weekly-security.yml` reads `main`'s live branch protection via the GitHub API (needs a token scoped with `administration:read`, minted from the `RELEASE_DISPATCH_APP` installation) and fails the scheduled run (filing an issue) if the required-status-checks strictness, review count/dismiss-stale/code-owner settings, enforce-admins, linear-history, conversation-resolution, or force-push/deletion rules drift from what is written above. It also fails when a security gate (the six above and `Check Shared Module Parity`) is not a required check. It deliberately does not compare the build and test contexts, because they change with ordinary task additions.
 
 `main` also requires the context `release-guard/link-regrade`, tracked separately below because
 its producer could not be read off the workflow that posts it without reading the shared action's
