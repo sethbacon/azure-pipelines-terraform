@@ -85,6 +85,8 @@ const SECURITY_TIER = new Set([
     // SSRF/token-exfiltration guard for the host the ADO OIDC bearer JWT is
     // exchanged with for an OCI UPST.
     'Tasks/TerraformTask/TerraformTaskV5/src/oci-token-exchange.js',
+    // Keeps text Terraform prints from acting as an agent logging command.
+    'Tasks/TerraformTask/TerraformTaskV5/src/logging-commands.js',
     // GPG signature verification gating trust in downloaded HashiCorp/Sentinel
     // release binaries. Byte-identical parity family across both listed tasks.
     'Tasks/TerraformInstaller/TerraformInstallerV1/src/gpg-verifier.js',

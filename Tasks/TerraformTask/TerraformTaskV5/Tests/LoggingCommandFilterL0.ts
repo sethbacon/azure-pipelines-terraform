@@ -14,10 +14,9 @@ import { TerraformAuthorizationCommandInitializer } from '../src/terraform-comma
  * messages, provisioner output, and values from configuration or remote state.
  * The agent treats a `##vso[...]` line on a task's stdout as a logging command,
  * so before this filter a crafted value could set a pipeline variable, raise
- * warnings or mark the task Failed simply by being printed. The paths that
- * re-print captured output (plan/apply/show echoes) already neutralized it via
- * echoSafeConsoleLine (#678, #869); every other command streamed terraform's
- * output to the log untouched.
+ * warnings or mark the task Failed simply by being printed. This file covers the
+ * output ToolRunner streams; ReprintedOutputFilterL0 covers the output the task
+ * captures and prints itself.
  *
  * Every TerraformTaskV5 invocation goes through CommandExecutor.execWithTimeout,
  * which now passes azure-pipelines-task-lib's `externalOutput` option, so the

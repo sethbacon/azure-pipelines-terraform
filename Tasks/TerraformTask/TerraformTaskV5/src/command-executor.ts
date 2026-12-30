@@ -1,5 +1,6 @@
 import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import tasks = require('azure-pipelines-task-lib/task');
+import { terraformLoggingCommandsAllowed } from './logging-commands';
 
 /**
  * Upper bound on the terraform stdout buffered in memory by a single
@@ -40,14 +41,10 @@ export const MAX_CAPTURED_MESSAGE_BYTES = 64 * 1024; // 64 KiB
  * class hierarchy.
  *
  * Holds no state and takes no dependencies: each method is a function of its
- * arguments plus the task inputs. The one exception is the module-level flag
- * that prints the `allowTerraformLoggingCommands` warning once per run rather
- * than once per terraform invocation. It is a class rather than loose
+ * arguments plus the task inputs. It is a class rather than loose
  * functions so the members stay addressable as one unit -- including by the
  * tests that spy on {@link execWithTimeout} through the prototype.
  */
-let warnedLoggingCommandsAllowed = false;
-
 export class CommandExecutor {
     /**
      * Adds azure-pipelines-task-lib's `externalOutput` filter to a terraform/az
@@ -56,25 +53,16 @@ export class CommandExecutor {
      * output carries text the pipeline does not control -- provider messages,
      * provisioner output, values from configuration or remote state -- and
      * without this a crafted value could set a pipeline variable, raise issues
-     * or mark the task Failed just by being printed. The paths that re-print
-     * captured output already neutralize it (results-publisher.ts's
-     * echoSafeConsoleLine, #678/#869); this covers everything ToolRunner
-     * streams itself. Captured bytes are untouched, so `-json` parsing is
+     * or mark the task Failed just by being printed. This covers everything
+     * ToolRunner streams itself; captured output that the task prints goes
+     * through results-publisher.ts's echoSafeConsoleLine (#678/#869), which
+     * filters it to the same extent. Captured bytes are untouched, so `-json` parsing is
      * unaffected. A caller that sets its own `externalOutput` keeps it.
      *
-     * `allowTerraformLoggingCommands` is the opt-out for pipelines that print
-     * logging commands on purpose (a `local-exec` provisioner echoing
-     * `task.setvariable`, say): it restores the unfiltered stream and warns once.
+     * `allowTerraformLoggingCommands` is the opt-out (see logging-commands.ts).
      */
     withLoggingCommandFilter(options: IExecOptions): IExecOptions {
-        if (options.externalOutput) {
-            return options;
-        }
-        if (tasks.getBoolInput('allowTerraformLoggingCommands', false)) {
-            if (!warnedLoggingCommandsAllowed) {
-                warnedLoggingCommandsAllowed = true;
-                tasks.warning(tasks.loc('TerraformLoggingCommandsAllowed'));
-            }
+        if (options.externalOutput || terraformLoggingCommandsAllowed()) {
             return options;
         }
         return { ...options, externalOutput: { source: 'childProcess' } };
