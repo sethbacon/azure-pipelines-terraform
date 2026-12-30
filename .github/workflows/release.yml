@@ -144,9 +144,23 @@ jobs:
             core.info(`OK: '${ENVIRONMENT}' environment has ${requiredReviewersRule.reviewers.length} required reviewer(s) and a deployment branch/ref policy configured.`);
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          # Fully qualified: checkout resolves a bare name as a branch first, so a
+          # branch called vX.Y.Z would be built while the checks below read the tag.
+          ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the checkout is the tag's commit
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          # Every later job builds the SHA this job resolves from HEAD, so HEAD has
+          # to be the commit whose reachability and version are checked below.
+          tag_sha=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
+          head_sha=$(git rev-parse HEAD)
+          if [ "$head_sha" != "$tag_sha" ]; then
+            echo "::error::The checked-out commit ${head_sha} is not the commit of tag ${TAG} (${tag_sha})."
+            exit 1
+          fi
       - name: Check tag reachable from main
         env:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
