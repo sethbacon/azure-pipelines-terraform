@@ -157,7 +157,8 @@ describe('logging commands in terraform output the task prints itself (class tes
                 if (/\bconsole\.\w+\(|\bprocess\.(stdout|stderr)\.write\(/.test(line)) prints.push(`${file}: ${line.trim()}`);
             });
         }
-        // `loc` texts of the task's own, plus the one print of terraform's output.
-        assert.deepStrictEqual(prints.filter((p) => !/console\.log\(tasks\.loc\("PolicyResults\w+"/.test(p)), ['results-publisher.ts: console.log(line);']);
+        // `loc` texts of the task's own (a text without arguments cannot carry anything else),
+        // plus the one print of terraform's output.
+        assert.deepStrictEqual(prints.filter((p) => !/console\.log\(tasks\.loc\(("PolicyResults\w+"|'\w+'\)\);$)/.test(p)), ['results-publisher.ts: console.log(line);']);
     });
 });

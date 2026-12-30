@@ -1,6 +1,7 @@
 import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import tasks = require('azure-pipelines-task-lib/task');
 import { terraformLoggingCommandsAllowed } from './logging-commands';
+import { startInterruptible } from './cancellation';
 
 /**
  * Upper bound on the terraform stdout buffered in memory by a single
@@ -107,12 +108,14 @@ export class CommandExecutor {
      *    sensible default message for an arbitrary caller-chosen duration.
      *  - Omitted (every pre-existing call site, the main terraform command
      *    path): falls back to the `commandTimeoutMinutes` input. When that is
-     *    unset/0/invalid (the default), this calls `tool.execAsync` directly
+     *    unset/0/invalid (the default), this calls `tool.execAsync` as it is
      *    -- no timer, no Promise.race -- so the deadline adds nothing to a
      *    call site that never asked for one.
      *
      * Either way the options pass through {@link withLoggingCommandFilter}
-     * first, so every terraform/az invocation's streamed output is filtered.
+     * first, so every terraform/az invocation's streamed output is filtered, and
+     * the process is started through cancellation.ts, so a cancelled step can
+     * pass the interrupt on to it.
      */
     async execWithTimeout(
         tool: ToolRunner,
@@ -129,7 +132,7 @@ export class CommandExecutor {
         } else {
             const minutes = this.getCommandTimeoutMinutes();
             if (!minutes) {
-                return tool.execAsync(execOptions);
+                return startInterruptible(tool, () => tool.execAsync(execOptions));
             }
             timeoutMs = minutes * 60_000;
             timeoutMessage = tasks.loc('TerraformCommandTimedOut', minutes);
@@ -141,7 +144,7 @@ export class CommandExecutor {
                 reject(new Error(timeoutMessage));
             }, timeoutMs);
         });
-        const exec = tool.execAsync(execOptions);
+        const exec = startInterruptible(tool, () => tool.execAsync(execOptions));
         // Swallow a late rejection from the killed child once the deadline has
         // already won the race below -- otherwise it surfaces as an unhandled
         // promise rejection.

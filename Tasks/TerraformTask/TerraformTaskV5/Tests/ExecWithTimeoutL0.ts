@@ -165,3 +165,33 @@ describe('getCommandTimeoutMinutes — input parsing', function () {
         });
     }
 });
+
+describe('execWithTimeout -- a cancelled step reaches the running command (#1390)', function () {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- monkeypatch the shared task-lib module
+    const t = tasks as any;
+    const originalGetInput = t.getInput;
+    const fresh = ['../src/cancellation', '../src/command-executor'].map(name => require.resolve(name));
+    const forget = () => fresh.forEach(name => { delete require.cache[name]; });
+
+    beforeEach(forget);
+    afterEach(() => {
+        t.getInput = originalGetInput;
+        forget();
+    });
+
+    for (const minutes of [undefined, '5']) {
+        it(`with commandTimeoutMinutes ${minutes ?? 'unset'}`, async function () {
+            if (process.platform === 'win32') this.skip();
+            t.getInput = (name: string) => (name === 'commandTimeoutMinutes' ? minutes : undefined);
+            const { CommandExecutor } = require('../src/command-executor');
+            const { interruptRunningCommands } = require('../src/cancellation');
+            const fake = new FakeTool(1, 20);
+            const result = new CommandExecutor().execWithTimeout(asTool(fake), {} as IExecOptions);
+            const ended = interruptRunningCommands();
+            assert.strictEqual(fake.killSignal, 'SIGINT');
+            await ended;
+            assert.strictEqual(await result, 1);
+            assert.strictEqual(interruptRunningCommands(), undefined);
+        });
+    }
+});
