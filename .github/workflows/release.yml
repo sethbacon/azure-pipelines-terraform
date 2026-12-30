@@ -231,6 +231,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
+          package-manager-cache: false
       - name: Install root dependencies
         run: npm ci --ignore-scripts
       - name: Build release
@@ -264,6 +265,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
+          package-manager-cache: false
       - name: Install root dependencies
         run: npm ci --ignore-scripts
       - name: Download build artifact
@@ -331,6 +333,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
+          package-manager-cache: false
       # --ignore-scripts: this job holds id-token/attestations:write. tfx-cli and
       # @cyclonedx/cyclonedx-npm are pure-JS and need no lifecycle scripts to run
       # (verified against azure-pipelines-packer's identical fix, #102); skipping
@@ -614,6 +617,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
+          package-manager-cache: false
       # --ignore-scripts: this job holds id-token:write for the Entra federated
       # credential. tfx-cli is pure-JS and needs no lifecycle scripts to run;
       # skipping scripts denies a compromised transitive dependency code
