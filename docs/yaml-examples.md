@@ -1368,6 +1368,23 @@ The file is downloaded from the Secure Files library to a temporary location, pa
     backendHCPWorkspace: 'my-workspace'
 ```
 
+For Terraform Enterprise, name your installation in `backendHCPHostname`: Terraform sends a token only to the host it was given for. Give the host name alone, without `https://`, a port or a path, and repeat the input on every step that has `backendHCPToken`.
+
+```yaml
+- task: PipelineTerraformTask@5
+  displayName: 'Terraform Init (Terraform Enterprise)'
+  inputs:
+    provider: 'azurerm'
+    command: 'init'
+    backendType: 'hcp'
+    backendHCPHostname: 'tfe.example.com'
+    backendHCPToken: '$(TFE_TOKEN)'
+    backendHCPOrganization: 'my-org'
+    backendHCPWorkspace: 'my-workspace'
+```
+
+A `hostname` in the `.tf` files takes precedence, so it has to name the same host. The `cloud {}` block may leave it out; the older `backend "remote"` block may not, because Terraform then always uses `app.terraform.io`.
+
 ---
 
 ### Terraform Policy
