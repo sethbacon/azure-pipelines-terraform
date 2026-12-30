@@ -12,6 +12,7 @@ import {
 } from './servicenow-client';
 import { validateHtmlContent, readHtmlFile, sanitizeHtmlForPublish } from './html-validate';
 import { emitArticleOutput, findKbArticleJson, readFrontMatterKey, sanitizeForSingleLineEcho, sanitizeOutputVariableValue } from './manifest';
+import { neutralizeLoggingCommands, toSingleLogLine } from './log-markers';
 import { DryRunPlan, PlannedAction, formatDryRunReport } from './dry-run';
 import { processArticleImages } from './attachments';
 import { updateArticleBody } from './servicenow-client';
@@ -188,7 +189,7 @@ async function planAction(instance: string, headers: Record<string, string>, kbI
 
     if (readKeyFrom) {
         sourceKey = readFrontMatterKey(readKeyFrom);
-        console.log(tasks.loc('SourceKeyFromFrontMatter', readKeyFrom, sourceKey));
+        console.log(toSingleLogLine(tasks.loc('SourceKeyFromFrontMatter', readKeyFrom, sourceKey)));
     }
 
     let articleId: string | undefined = articleIdInput;
@@ -210,7 +211,7 @@ async function planAction(instance: string, headers: Record<string, string>, kbI
         const jsonData = findKbArticleJson();
         if (jsonData && jsonData['article_id']) {
             articleId = jsonData['article_id'] as string;
-            console.log(tasks.loc('UsingArticleIdFromJson', articleId));
+            console.log(toSingleLogLine(tasks.loc('UsingArticleIdFromJson', articleId)));
         }
     }
 
@@ -241,7 +242,7 @@ async function executeCreateOrUpdate(
     let article: Record<string, unknown>;
 
     if (articleId) {
-        console.log(tasks.loc('UpdatingArticle', articleId));
+        console.log(toSingleLogLine(tasks.loc('UpdatingArticle', articleId)));
 
         if (workflowOnly) {
             console.log(tasks.loc('ChangingWorkflowState', workflowState));
@@ -269,7 +270,7 @@ async function executeCreateOrUpdate(
             throw new Error(tasks.loc('AuthorRequiredForCreate'));
         }
 
-        console.log(tasks.loc('CreatingArticle', title));
+        console.log(toSingleLogLine(tasks.loc('CreatingArticle', title)));
         article = await createKnowledgeArticle(
             instance, headers, kbId, title, articleContent, author,
             category, subcategory, workflowState, sourceKey,
@@ -324,7 +325,7 @@ async function run() {
             const kbs = await getKnowledgeBases(instance, headers);
             console.log(tasks.loc('AvailableKnowledgeBases'));
             for (const kb of kbs as Array<Record<string, unknown>>) {
-                console.log(tasks.loc('KnowledgeBaseEntry', kb['title'], kb['sys_id']));
+                console.log(toSingleLogLine(tasks.loc('KnowledgeBaseEntry', kb['title'], kb['sys_id'])));
             }
             tasks.setResult(tasks.TaskResult.Succeeded, tasks.loc('KbListingComplete'));
             return;
@@ -394,7 +395,7 @@ async function run() {
                 sourceKeyMatched: sourceKey ? Boolean(articleId) : undefined,
             };
 
-            console.log(formatDryRunReport(dryRunPlan));
+            console.log(neutralizeLoggingCommands(formatDryRunReport(dryRunPlan)));
             tasks.setResult(tasks.TaskResult.Succeeded, tasks.loc('DryRunComplete'));
             return;
         }

@@ -22,6 +22,7 @@ import * as crypto from 'crypto';
 import tasks = require('azure-pipelines-task-lib/task');
 import { baseUrl, assertQueryValueSafe } from './servicenow-client';
 import { extractLocalImageRefs, rewriteImageSrcs, isValidSysId } from './image-rewrite';
+import { toSingleLogLine } from './log-markers';
 
 /**
  * Upper bound on a single local image file read into memory before hashing/
@@ -58,7 +59,7 @@ export async function listArticleAttachments(
     // `(response.data.result || [])` cast passed through as `{}` and crashed the
     // caller's `.find()` with a bare TypeError instead of a clear diagnostic.
     const response = await withRetry(() => snRequest('GET', url, { headers, params }), {
-        log: (message) => console.log(`[WARN] ${message}`),
+        log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
     });
     const result = response.data.result;
     if (!Array.isArray(result)) {
@@ -113,7 +114,7 @@ export async function uploadAttachment(
         params: { table_name: 'kb_knowledge', table_sys_id: articleId, file_name: fileName },
         body: data,
     }), {
-        log: (message) => console.log(`[WARN] ${message}`),
+        log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
         // Audit id18 (2026-07-20): non-idempotent create -- do not retry an
         // ambiguous transport failure (the server may have already created the
         // attachment and only the response was lost), only a definitive 5xx/429.
@@ -158,7 +159,7 @@ export async function deleteAttachment(
     // classified 4xx (never retried by withRetry's default) rather than a
     // corrupting side effect.
     await withRetry(() => snRequest('DELETE', url, { headers }), {
-        log: (message) => console.log(`[WARN] ${message}`),
+        log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
     });
 }
 
@@ -276,7 +277,7 @@ export async function syncImageAttachment(
         // accumulate duplicate attachments instead of safely retrying the one
         // call that actually failed.
         await withRetry(() => deleteAttachment(instance, headers, match.sys_id), {
-            log: (message) => console.log(`[WARN] ${message}`),
+            log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
         });
     }
     return newId;
@@ -311,7 +312,7 @@ export async function processArticleImages(
     html: string,
     imageBaseDir: string,
     failOnMissing: boolean,
-    log: (msg: string) => void = console.log,
+    log: (msg: string) => void = (msg) => console.log(toSingleLogLine(msg)),
 ): Promise<ProcessImagesResult> {
     const refs = extractLocalImageRefs(html, imageBaseDir, log);
     if (refs.length === 0) {

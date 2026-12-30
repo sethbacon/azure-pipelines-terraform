@@ -15,7 +15,10 @@ tr.setInput('password', 'svc-pass');
 tr.setInput('kbId', 'list');
 
 tr.registerMock('./servicenow-client', {
-  getKnowledgeBases: async () => [{ title: 'IT Knowledge Base', sys_id: 'kb-sys-1' }],
+  getKnowledgeBases: async () => [
+    { title: 'IT Knowledge Base', sys_id: 'kb-sys-1' },
+    { title: 'Hostile\n##vso[task.complete result=Failed]x', sys_id: 'kb-sys-2' },
+  ],
 });
 
 const a: ma.TaskLibAnswers = {};

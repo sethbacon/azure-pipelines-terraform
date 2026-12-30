@@ -2481,8 +2481,10 @@ describing what the run did **not** do, straight from the drift contract:
 all leave the agent as `added: 0, changed: 0, destroyed: 0, drifted: false` —
 byte-identical bodies — so "we checked and it was clean" and "we never finished
 checking" were the same report, and TSM auto-resolved the live drift record on
-either. Gate on `driftDetected` by all means, but treat `unparseable` as a
-failure of the check rather than as a clean result.
+either. The step fails when the document is not a plan. It still writes the
+report and sends the callback, both with `unparseable: true`, but it does not set
+`driftDetected` or the three counts, so a condition on them cannot read a check
+that never ran as a clean one.
 
 ### Control module provenance
 

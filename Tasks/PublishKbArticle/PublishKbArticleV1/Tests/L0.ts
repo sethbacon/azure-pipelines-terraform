@@ -2560,6 +2560,7 @@ describe('manifest.emitArticleOutput / findKbArticleJson', () => {
             assert.strictEqual(manifestLines.length, 1, `expected exactly one ##[manifest] write: ${JSON.stringify(written)}`);
             const manifestLine = manifestLines[0];
             assert.ok(!manifestLine.includes('\n##vso'), `expected no embedded newline+##vso to survive within the manifest line itself: ${JSON.stringify(manifestLine)}`);
+            assert.ok(!manifestLine.includes('##vso['), `the agent also accepts a marker in the middle of a line: ${JSON.stringify(manifestLine)}`);
             assert.strictEqual((manifestLine.match(/\n/g) ?? []).length, 1, `expected exactly one trailing newline in the manifest line: ${JSON.stringify(manifestLine)}`);
         } finally {
             process.stdout.write = originalWrite;
@@ -3019,6 +3020,7 @@ describe('PublishKbArticle full-task: real (non-dry-run) execution paths', () =>
             assert.ok(tr.succeeded, 'task should have succeeded');
             assert.ok(tr.stdout.includes('IT Knowledge Base'), `should list the mocked knowledge base: ${tr.stdout}`);
             assert.ok(tr.stdout.includes('kb-sys-1'), `should include the KB sys_id: ${tr.stdout}`);
+            assert.ok(tr.stdout.includes('Hostile # #vso[task.complete result=Failed]x'), `a title must not act as a logging command: ${tr.stdout}`);
         }, tr);
     });
 

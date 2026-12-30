@@ -142,6 +142,7 @@
             "allowed": [
                 "policyAgentLocation",
                 "policyAgentDownloadedFrom",
+                "TF_POLICY_PLUGIN",
                 "PATH"
             ]
         }

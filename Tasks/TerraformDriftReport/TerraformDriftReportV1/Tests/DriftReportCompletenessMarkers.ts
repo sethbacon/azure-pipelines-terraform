@@ -66,6 +66,22 @@ const CASES: Record<string, unknown> = {
     // every other field, which is the whole reason the marker exists.
     unreadable: {},
     clean: { resource_changes: [] },
+    // `terraform show -json` without a plan file: the current state (1.17.2).
+    state: { format_version: '1.0', terraform_version: '1.17.2', values: { root_module: { resources: [] } } },
+    // What Terraform 1.17.2 printed for a saved plan of a configuration that has
+    // no resources: `resource_changes` is left out, not empty.
+    planWithoutResources: {
+        format_version: '1.2',
+        terraform_version: '1.17.2',
+        planned_values: { root_module: {} },
+        configuration: { root_module: {} },
+        timestamp: '2026-12-30T06:08:19Z',
+        applyable: false,
+        complete: true,
+        errored: false,
+    },
+    // The key is there and is not a list: a damaged document, whatever else it has.
+    badChanges: { planned_values: { root_module: {} }, resource_changes: {} },
     unmasked: {
         resource_changes: [
             { address: 'aws_instance.x', change: { actions: ['update'], before: { size: 1 }, after: { size: 2 } } },
