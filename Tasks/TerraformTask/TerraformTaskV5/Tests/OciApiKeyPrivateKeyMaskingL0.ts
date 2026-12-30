@@ -1,5 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
+import * as path from 'path';
 import tasks = require('azure-pipelines-task-lib/task');
 import { TerraformCommandHandlerOCI } from '../src/oci-terraform-command-handler';
 import { TerraformAuthorizationCommandInitializer } from '../src/terraform-commands';
@@ -103,7 +104,7 @@ describe('handleProvider -- OCI classic API-key private key masking (#723)', fun
         // that names it. Selected by NAME rather than index so this stays honest if
         // the write order ever changes.
         assert.strictEqual(tempFiles.length, 2, 'tracked: the private key and the OCI config that names it');
-        const privateKeyPath = tempFiles.find((p) => !p.includes('oci-apikey-config'))!;
+        const privateKeyPath = tempFiles.find((p) => !p.endsWith(path.join('.oci', 'config')))!;
         assert.ok(privateKeyPath, 'the private key file must still be tracked');
 
         const writtenPem = fs.readFileSync(privateKeyPath, 'utf-8');
@@ -175,9 +176,45 @@ describe('handleProvider -- OCI classic API-key private key masking (#723)', fun
         assert.strictEqual(process.env['TF_VAR_region'], 'us-ashburn-1');
         assert.strictEqual(process.env['TF_VAR_fingerprint'], 'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99');
         assert.strictEqual(process.env['TF_VAR_private_key_path'], tempFiles[0]);
+        assert.strictEqual(process.env['TF_VAR_auth'], undefined, "a configuration's own variable of that name must keep its value");
+        assert.strictEqual(process.env['TF_HOME_OVERRIDE'], undefined, "another provider alias may use the agent user's own profile");
 
         handler.cleanupTempFiles();
     });
+
+    for (const name of ['TF_VAR_config_file_profile', 'OCI_CONFIG_FILE_PROFILE']) {
+        it(`an inherited ${name} is answered with a profile of the connection's own`, async () => {
+            process.env[name] = 'AGENT';
+            const handler = new TerraformCommandHandlerOCI();
+            try {
+                await handler.handleProvider(makeCommand());
+                assert.strictEqual(process.env['TF_VAR_config_file_profile'], 'DEFAULT');
+                const config = path.join(process.env['TF_HOME_OVERRIDE']!, '.oci', 'config');
+                assert.strictEqual(process.env['OCI_CLI_CONFIG_FILE'], config);
+                assert.match(fs.readFileSync(config, 'utf8'), /^\[DEFAULT\]\ntenancy=ocid1\.tenancy\.oc1\.\.dummy\nuser=ocid1\.user\.oc1\.\.dummy\n/);
+            } finally {
+                delete process.env[name];
+                handler.cleanupTempFiles();
+            }
+        });
+    }
+
+    // The provider reads TF_VAR_auth before OCI_AUTH. OCI_AUTH itself stays: on Windows it
+    // is the OCI_auth that the state backend may have been given (#1381).
+    for (const name of ['TF_VAR_auth', 'OCI_AUTH']) {
+        it(`an inherited ${name} cannot make the provider ignore the API key`, async () => {
+            process.env[name] = 'InstancePrincipal';
+            const handler = new TerraformCommandHandlerOCI();
+            try {
+                await handler.handleProvider(makeCommand());
+                assert.strictEqual(process.env['TF_VAR_auth'], 'ApiKey');
+                if (name === 'OCI_AUTH') assert.strictEqual(process.env[name], 'InstancePrincipal');
+            } finally {
+                delete process.env[name];
+                handler.cleanupTempFiles();
+            }
+        });
+    }
 
     it('throws before writing any file when the service connection has no privateKey data parameter', async () => {
         endpointData = {};
@@ -213,7 +250,7 @@ describe('handleProvider -- OCI classic API-key private key masking (#723)', fun
             // config that names it. Selected by NAME rather than index so this
             // stays honest if the write order ever changes.
             assert.strictEqual(tempFiles.length, 2, 'tracked: the auth-delivered key and the OCI config');
-            const keyPath = tempFiles.find((p) => !p.includes('oci-apikey-config'))!;
+            const keyPath = tempFiles.find((p) => !p.endsWith(path.join('.oci', 'config')))!;
             assert.strictEqual(fs.readFileSync(keyPath, 'utf-8'), TEST_OCI_PRIVATE_KEY_PEM);
             assert.ok(setSecretCalls.includes(TEST_OCI_PRIVATE_KEY_SPACES),
                 'the auth-delivered key must be masked exactly as the data-delivered one is');

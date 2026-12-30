@@ -524,7 +524,7 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
         },
         {
             site: 'oci.static.competing-credential-env', handler: 'oci', base: 'oci.static',
-            competing: ['OCI_CLI_TENANCY', 'OCI_CLI_KEY_FILE'],
+            competing: ['OCI_CLI_TENANCY', 'OCI_CLI_KEY_FILE', 'TF_VAR_private_key', 'OCI_PRIVATE_KEY'],
             // The API-key branch now writes its own OCI config and names it, exactly
             // as the WIF branch does, so these two are owned rather than competing.
             owned: ['OCI_CLI_CONFIG_FILE', 'OCI_CLI_PROFILE'],
@@ -534,8 +534,8 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
             // fingerprint/private_key_path; inherited into a WIF run they describe
             // a different identity than the security token the branch minted.
             site: 'oci.WorkloadIdentityFederation.competing-credential-env', handler: 'oci', base: 'oci.WorkloadIdentityFederation',
-            competing: ['OCI_CLI_TENANCY', 'OCI_CLI_KEY_FILE', 'TF_VAR_user_ocid', 'TF_VAR_fingerprint', 'TF_VAR_private_key_path'],
-            owned: ['OCI_CLI_CONFIG_FILE', 'OCI_CLI_PROFILE', 'OCI_CLI_AUTH'],
+            competing: ['OCI_CLI_TENANCY', 'OCI_CLI_KEY_FILE', 'TF_VAR_user_ocid', 'TF_VAR_fingerprint', 'TF_VAR_private_key_path', 'TF_VAR_private_key', 'OCI_PRIVATE_KEY'],
+            owned: ['OCI_CLI_CONFIG_FILE', 'OCI_CLI_PROFILE', 'OCI_CLI_AUTH', 'TF_HOME_OVERRIDE', 'TF_VAR_auth', 'TF_VAR_config_file_profile'],
         },
     ];
 

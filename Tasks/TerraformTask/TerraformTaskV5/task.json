@@ -570,7 +570,7 @@
             "type": "boolean",
             "defaultValue": "false",
             "label": "Run az login",
-            "helpMarkDown": "Run 'az login' using the provider service connection credentials before executing the terraform command. Enables Azure CLI authentication for local-exec provisioners, external data sources, and modules that use CLI-based auth (e.g. azapi). Requires the Azure CLI to be installed on the agent. Security note: for WorkloadIdentityFederation/ServicePrincipal connections, the federated token or client secret is passed as an 'az login' command-line argument (an inherent az CLI limitation, not specific to this task), briefly visible to other processes on a shared self-hosted agent via the process list. ManagedServiceIdentity connections are unaffected.",
+            "helpMarkDown": "Run 'az login' using the provider service connection credentials before executing the terraform command. Enables Azure CLI authentication for local-exec provisioners, external data sources, and modules that use CLI-based auth (e.g. azapi). Requires the Azure CLI to be installed on the agent. The login is kept in a profile directory of its own, which is deleted when the step ends: later steps are not logged in, and an existing login of the agent user is not changed. Security note: for WorkloadIdentityFederation/ServicePrincipal connections, the federated token or client secret is passed as an 'az login' command-line argument (an inherent az CLI limitation, not specific to this task), briefly visible to other processes on a shared self-hosted agent via the process list. ManagedServiceIdentity connections are unaffected.",
             "groupName": "providerAzureRm"
         },
         {
@@ -1411,6 +1411,7 @@
         "WaitingForCommandAfterCancel": "The step was cancelled. Waiting for the running command to stop, so that it can save the state and release the state lock.",
         "CommandStillRunningAfterCancel": "The command had not stopped when the agent ended the grace period, so its state lock may remain. To allow more time, set the pipeline variable PROCESS_SIGINT_TIMEOUT (milliseconds).",
         "CommandNotStartedAfterCancel": "The step was cancelled, so no further command is started.",
+        "BackendUsesProviderIdentity": "'%s' names the provider's service connection, but '%s' is not WorkloadIdentityFederation while '%s' is. The state is read and written with the provider's identity. If that is intended, remove the backend connection from this step; if not, set the backend's authentication scheme and identity inputs.",
         "TerraformCommandTimedOut": "Terraform command timed out after %d minute(s) and was terminated. Increase 'commandTimeoutMinutes' if this operation is expected to take longer.",
         "TerraformAzLoginTimedOut": "'az login'/'az account set' timed out after %d minute(s) and was terminated. This call is expected to complete quickly; a hang usually indicates the Azure CLI is unresponsive or an identity/metadata endpoint (e.g. for managed identity) is unreachable.",
         "TerraformFmtNotFormatted": "%d file(s) are not correctly formatted; run terraform fmt",

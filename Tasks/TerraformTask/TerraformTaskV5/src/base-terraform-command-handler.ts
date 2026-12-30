@@ -328,6 +328,11 @@ export abstract class BaseTerraformCommandHandler {
         this.tempFileManager.trackDirectory(dirPath);
     }
 
+    /** Tracks a directory of the task's own that another program fills; removed with everything in it. */
+    protected trackTempTree(dirPath: string): void {
+        this.tempFileManager.trackTree(dirPath);
+    }
+
     /** End-of-step cleanup (normal completion). */
     public cleanupTempFiles(): void {
         this.tempFileManager.cleanup();

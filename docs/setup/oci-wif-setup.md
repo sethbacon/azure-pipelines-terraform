@@ -72,14 +72,21 @@ curl -X POST "https://<identity-domain-admin-url>/admin/v1/IdentityPropagationTr
     "subjectClaimName": "sub",
     "allowImpersonation": true,
     "impersonationServiceUsers": [
-      { "rule": "sub eq *", "value": "<service-user-id-from-step-2>" }
+      {
+        "rule": "sub eq sc://<ORG_NAME>/<PROJECT_NAME>/<SERVICE_CONNECTION_NAME>",
+        "value": "<service-user-id-from-step-2>"
+      }
     ],
     "clientClaimName": "aud",
     "clientClaimValues": ["api://AzureADTokenExchange"]
   }'
 ```
 
-Replace `<your-azure-devops-organization-id>` with your org's GUID (not the org name) and the placeholder IDs with the values from Steps 1–2.
+Replace `<your-azure-devops-organization-id>` with your org's GUID (not the org name), the placeholder IDs with the values from Steps 1–2, and the three names in the rule with those of your organization, project and service connection, exactly as Azure DevOps shows them.
+
+**The exact `sub` rule is required.** The issuer and the audience are the same for every service connection of the organization, so the rule is the only part of the trust that names yours. With `sub eq *`, every pipeline in the organization that can use any service connection can get a session for this service user. Add one entry per service connection that needs access; do not use a wildcard.
+
+> **If you followed an earlier version of this guide**, your trust has the rule `sub eq *`. Replace it with the exact rule above.
 
 ## Step 4: Write an IAM policy for the mapped identity
 
@@ -117,13 +124,13 @@ At runtime (`oci-terraform-command-handler.ts`, calling `exchangeOidcForUpst()` 
 2. Generates an ephemeral RSA-2048 key pair in memory, unique to this task run
 3. POSTs the OIDC JWT, the `ociWifClientId`, and the ephemeral public key to `{ociWifIdentityDomainUrl}/oauth2/v1/token` (RFC 8693 token exchange). The destination host is validated against OCI's known Identity Domains realms (`*.identity.oraclecloud.com`, `*.identity.oraclegovcloud.com`, `*.identity.oraclegovcloud.uk`, `*.identity.oraclecloud.eu`) before the JWT is ever sent, and the request refuses to follow any redirect
 4. OCI validates the JWT against the Identity Propagation Trust from Step 3, checks the `clientClaimName`/`clientClaimValues` condition, maps it to the service user, and returns a UPST bound (proof-of-possession) to the ephemeral public key
-5. The task writes the UPST, the ephemeral private key, and a synthetic OCI config file (`OCI_CLI_AUTH=security_token`) to per-run temp files, and sets `OCI_CLI_CONFIG_FILE`/`OCI_CLI_PROFILE`/`TF_VAR_tenancy_ocid`/`TF_VAR_region` for the Terraform OCI provider to pick up
+5. The task writes the UPST, the ephemeral private key, and an OCI config file with a security-token profile to per-run temp files. It points the Terraform OCI provider at them with `TF_HOME_OVERRIDE` (the provider reads `.oci/config` below that directory), `TF_VAR_auth=SecurityToken`, `TF_VAR_config_file_profile=DEFAULT`, `TF_VAR_tenancy_ocid` and `TF_VAR_region`, and the `oci` command line, for `local-exec`, with `OCI_CLI_CONFIG_FILE`, `OCI_CLI_PROFILE` and `OCI_CLI_AUTH`. A `provider "oci"` block needs no arguments; if it sets `auth` or `config_file_profile`, they must have these values
 6. Runs `terraform plan` (or apply/destroy) — the OCI provider authenticates using the security-token profile
 7. All WIF temp files (UPST, ephemeral private key, config) are removed at the end of the task, alongside the other tracked temp files
 
 The UPST and the tenancy's normal session-token lifetime apply — there is no static long-lived credential to rotate or leak.
 
-> **Audience scoping:** the OIDC token minted for OCI carries the same default `api://AzureADTokenExchange` audience used for every cloud in this extension — the task does not set a per-cloud custom audience or TTL, and cannot: the Azure DevOps OIDC request API does not expose per-exchange audience selection. It is the Identity Propagation Trust's `issuer`, `clientClaimName`/`clientClaimValues`, and `subjectClaimName` conditions (Step 3) that form the actual security boundary. Scope `clientClaimValues` to your audience and, where possible, add a `sub`-based condition restricting the trust to this specific service connection's `sc://<org>/<project>/<service-connection>` subject, mirroring the AWS/GCP guides' `sub` trust-policy condition — otherwise any service connection in the organization that can request an OIDC token could exchange it through this trust. This is an operator responsibility, not something the task enforces on your behalf.
+> **Audience scoping:** the OIDC token minted for OCI carries the same default `api://AzureADTokenExchange` audience used for every cloud in this extension — the task does not set a per-cloud custom audience or TTL, and cannot: the Azure DevOps OIDC request API does not expose per-exchange audience selection. It is the Identity Propagation Trust's `issuer`, `clientClaimName`/`clientClaimValues`, and `subjectClaimName` conditions (Step 3) that form the actual security boundary. Of these, only the `sub` rule of `impersonationServiceUsers` names your service connection, as the `sub` condition does in the AWS and GCP guides; the others hold for every service connection in the organization. This is an operator responsibility, not something the task enforces on your behalf.
 
 ## Using Workload Identity Federation for the state backend
 
@@ -133,7 +140,7 @@ The OCI Object Storage state backend (`backendType: 'oci'` with `backendOCIState
 Allow group TerraformCIDeployers to manage objects in compartment my-state-compartment where target.bucket.name = 'tfstate'
 ```
 
-The task makes the same exchange as above. Terraform's `oci` backend ignores `OCI_CLI_CONFIG_FILE`, so the task writes the security-token profile to `.oci/config` in a per-run directory, points `OCI_HOME_OVERRIDE` at that directory, and sets `OCI_auth=SecurityToken`, `OCI_config_file_profile` and `OCI_region`. On later state commands it makes the exchange again: with the backend inputs when the step names `backendServiceOCI`, and with the provider's otherwise.
+The task makes the same exchange as above. Terraform's `oci` backend reads other variables than the provider: the task writes a second security-token profile to `.oci/config` in a per-run directory, points `OCI_HOME_OVERRIDE` at that directory, and sets `OCI_auth=SecurityToken`, `OCI_config_file_profile` and `OCI_region`. On later state commands it makes the exchange again: with the backend inputs when the step names `backendServiceOCI`, and with the provider's otherwise.
 
 ## Troubleshooting
 
@@ -150,7 +157,12 @@ The task makes the same exchange as above. Terraform's `oci` backend ignores `OC
 
 - The task refuses to follow redirects on the token-exchange call. Double-check `ociWifIdentityDomainUrl` points directly at the Identity Domain's base URL, not a login/vanity URL that redirects there
 
+### "OCI token exchange failed" after you made the `sub` rule exact
+
+- The rule must have the subject of the token, `sc://<ORG_NAME>/<PROJECT_NAME>/<SERVICE_CONNECTION_NAME>`. Check the three names, also after you rename the project or the service connection
+
 ### Token exchange succeeds but Terraform still fails to authenticate
 
+- Versions up to 1.23.1 of the extension did not hand the session to the provider ("did not find a proper configuration for user"); update the extension
 - Confirm the group from Step 2/4 has a policy grant covering the resources your configuration touches
 - Confirm `ociWifTenancyOcid` and `ociWifRegion` match the tenancy/region the Identity Domain and policy live in
