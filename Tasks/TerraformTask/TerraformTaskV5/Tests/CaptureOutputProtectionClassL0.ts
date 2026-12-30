@@ -89,6 +89,17 @@ interface Row {
     }) => void;
 }
 
+const OUTPUT_JSON = JSON.stringify({ db_password: { sensitive: true, type: 'string', value: 'hunter2' } });
+/** The current state, as `show -json` prints it when no plan file is given. */
+const STATE_JSON = JSON.stringify({
+    format_version: '1.0',
+    terraform_version: '1.17.2',
+    values: {
+        outputs: { db_password: { sensitive: true, type: 'string', value: 'hunter2' } },
+        root_module: { resources: [{ address: 'terraform_data.a', values: { input: 'hunter2' }, sensitive_values: { input: true } }] },
+    },
+});
+
 const adoOrigReadUrlInput = (ado as any).readUrlInput;
 
 describe('captured terraform output: console-echo neutralization + file-write protection class (#869, #868)', function () {
@@ -142,6 +153,7 @@ describe('captured terraform output: console-echo neutralization + file-write pr
             name: 'custom() file branch with -json auto-registers and scrubs a file containing sensitive output (#868)',
             command: 'custom',
             inputs: { customCommand: 'show', outputTo: 'file', filename: 'custom-output.json', commandOptions: '-json' },
+            bools: { cleanupShowFileIfSensitive: true },
             capture: {
                 code: 0,
                 stdout: JSON.stringify({ planned_values: { outputs: { db_password: { sensitive: true, value: 'hunter2' } } } }),
@@ -188,6 +200,145 @@ describe('captured terraform output: console-echo neutralization + file-write pr
                 assert.ok(fs.existsSync(filePath), 'the file must survive a normal step so a downstream step can still read it');
                 handler.emergencyCleanupTempFiles();
                 assert.ok(!fs.existsSync(filePath), 'the file must be scrubbed+deleted on cancellation');
+            },
+        },
+        {
+            name: 'show() console branch warns before printing a state that holds sensitive values',
+            command: 'show',
+            inputs: { outputTo: 'console', outputFormat: 'json', commandOptions: '' },
+            capture: { code: 0, stdout: STATE_JSON, stderr: '' },
+            verify: ({ response, warnings, consoleLogs }) => {
+                assert.strictEqual(response, 0);
+                assert.ok(warnings.some((w) => w.includes('db_password')), `expected the sensitive output to be named: ${warnings.join(' | ')}`);
+                assert.ok(warnings.some((w) => w.includes('1 resource(s)')), `expected the sensitive resource to be counted: ${warnings.join(' | ')}`);
+                assert.ok(!warnings.join().includes('hunter2'), 'a warning must not repeat the value');
+                assert.ok(consoleLogs.join('\n').includes('hunter2'), 'without the strict input the output is still printed');
+            },
+        },
+        {
+            name: 'show() console branch with failOnSensitiveOutputs=true prints nothing of a state with a sensitive output',
+            command: 'show',
+            inputs: { outputTo: 'console', outputFormat: 'json', commandOptions: '' },
+            bools: { failOnSensitiveOutputs: true },
+            capture: { code: 0, stdout: STATE_JSON, stderr: '' },
+            expectRejection: /ShowSensitiveOutputsConsoleStrictFailure/,
+            verify: ({ consoleLogs }) => assert.deepStrictEqual(consoleLogs, []),
+        },
+        {
+            name: 'show() file branch deletes a state that holds sensitive values when the step ends',
+            command: 'show',
+            inputs: { outputTo: 'file', outputFormat: 'json', filename: 'state.json', commandOptions: '' },
+            bools: { cleanupShowFileIfSensitive: true },
+            capture: { code: 0, stdout: STATE_JSON, stderr: '' },
+            verify: ({ handler, filePath }) => {
+                assert.ok(fs.existsSync(filePath));
+                handler.cleanupTempFiles();
+                assert.ok(!fs.existsSync(filePath), 'the state file must be deleted at normal step end');
+            },
+        },
+        {
+            name: 'show() file branch with failOnSensitiveOutputs=true fails on a state with a sensitive output and deletes the file',
+            command: 'show',
+            inputs: { outputTo: 'file', outputFormat: 'json', filename: 'state.json', commandOptions: '' },
+            bools: { failOnSensitiveOutputs: true },
+            capture: { code: 0, stdout: STATE_JSON, stderr: '' },
+            expectRejection: /ShowSensitiveOutputsStrictFailure/,
+            verify: ({ handler, filePath }) => {
+                handler.cleanupTempFiles();
+                assert.ok(!fs.existsSync(filePath));
+            },
+        },
+        {
+            name: 'show() file branch keeps a state without sensitive values',
+            command: 'show',
+            inputs: { outputTo: 'file', outputFormat: 'json', filename: 'state.json', commandOptions: '' },
+            bools: { cleanupShowFileIfSensitive: true, failOnSensitiveOutputs: true },
+            capture: { code: 0, stdout: JSON.stringify({ format_version: '1.0', values: { outputs: { app: { sensitive: false, value: 'v' } } } }), stderr: '' },
+            verify: ({ handler, response, warnings, filePath }) => {
+                assert.strictEqual(response, 0);
+                assert.deepStrictEqual(warnings, []);
+                handler.cleanupTempFiles();
+                assert.ok(fs.existsSync(filePath), 'a later step may still read this file');
+            },
+        },
+        {
+            name: 'show() file branch treats a document it cannot read like a sensitive one, without quoting it',
+            command: 'show',
+            inputs: { outputTo: 'file', outputFormat: 'json', filename: 'state.json', commandOptions: '' },
+            bools: { cleanupShowFileIfSensitive: true },
+            capture: { code: 0, stdout: 'hunter2', stderr: '' },
+            verify: ({ handler, warnings, filePath }) => {
+                assert.ok(warnings.some((w) => w.includes('Could not check')), warnings.join(' | '));
+                assert.ok(!warnings.join().includes('hunter2'), `the warning must not quote the text: ${warnings.join(' | ')}`);
+                handler.cleanupTempFiles();
+                assert.ok(!fs.existsSync(filePath));
+            },
+        },
+        {
+            name: 'show() file branch with failOnSensitiveOutputs=true fails on a document it cannot read and deletes the file',
+            command: 'show',
+            inputs: { outputTo: 'file', outputFormat: 'json', filename: 'state.json', commandOptions: '' },
+            bools: { failOnSensitiveOutputs: true },
+            capture: { code: 0, stdout: '{"something_new":{"secret":"hunter2"}}', stderr: '' },
+            expectRejection: /ShowUncheckedOutputStrictFailure/,
+            verify: ({ handler, filePath }) => {
+                handler.cleanupTempFiles();
+                assert.ok(!fs.existsSync(filePath));
+            },
+        },
+        {
+            name: 'show() console branch with failOnSensitiveOutputs=true prints nothing of a document it cannot read',
+            command: 'show',
+            inputs: { outputTo: 'console', outputFormat: 'json', commandOptions: '' },
+            bools: { failOnSensitiveOutputs: true },
+            capture: { code: 0, stdout: '{"something_new":{"secret":"hunter2"}}', stderr: '' },
+            expectRejection: /ShowUncheckedOutputConsoleStrictFailure/,
+            verify: ({ consoleLogs }) => assert.deepStrictEqual(consoleLogs, []),
+        },
+        {
+            name: 'show() reports terraform\'s own failure, not an unread document, when nothing was printed',
+            command: 'show',
+            inputs: { outputTo: 'file', outputFormat: 'json', filename: 'state.json', commandOptions: '' },
+            bools: { failOnSensitiveOutputs: true },
+            capture: { code: 1, stdout: '', stderr: '' },
+            expectRejection: /Terraform show failed with exit code 1/,
+            verify: () => undefined,
+        },
+        {
+            name: 'custom() file branch deletes an output map that holds a sensitive output',
+            command: 'custom',
+            inputs: { customCommand: 'output', outputTo: 'file', filename: 'outputs.json', commandOptions: '-json' },
+            bools: { cleanupShowFileIfSensitive: true },
+            capture: { code: 0, stdout: OUTPUT_JSON, stderr: '' },
+            verify: ({ handler, warnings, filePath }) => {
+                assert.ok(warnings.some((w) => w.includes('db_password')), warnings.join(' | '));
+                handler.cleanupTempFiles();
+                assert.ok(!fs.existsSync(filePath));
+            },
+        },
+        {
+            name: 'custom() file branch with cleanupShowFileIfSensitive=false keeps the file until a cancellation',
+            command: 'custom',
+            inputs: { customCommand: 'output', outputTo: 'file', filename: 'outputs.json', commandOptions: '-json' },
+            capture: { code: 0, stdout: OUTPUT_JSON, stderr: '' },
+            verify: ({ handler, filePath }) => {
+                handler.cleanupTempFiles();
+                assert.ok(fs.existsSync(filePath), 'the opt-out must keep the file for a later step');
+                handler.emergencyCleanupTempFiles();
+                assert.ok(!fs.existsSync(filePath));
+            },
+        },
+        {
+            name: 'custom() file branch keeps other -json output and warns, also with failOnSensitiveOutputs=true',
+            command: 'custom',
+            inputs: { customCommand: 'output', outputTo: 'file', filename: 'vpc.json', commandOptions: '-json vpc_id' },
+            bools: { cleanupShowFileIfSensitive: true, failOnSensitiveOutputs: true },
+            capture: { code: 0, stdout: '"vpc-1"', stderr: '' },
+            verify: ({ handler, response, warnings, filePath }) => {
+                assert.strictEqual(response, 0);
+                assert.ok(warnings.some((w) => w.includes('Could not check')), warnings.join(' | '));
+                handler.cleanupTempFiles();
+                assert.ok(fs.existsSync(filePath));
             },
         },
     ];

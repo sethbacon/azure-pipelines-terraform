@@ -1056,7 +1056,7 @@ The JSON file holds every output's real value, including outputs marked `sensiti
 
 `outputTo: 'file'` with `outputFormat: 'json'` writes the plan as JSON to `filename`, exports the file's path as `showFilePath`, and sets `destroyChangesPresent` to `true` (with a warning) when the plan deletes or replaces any resource. Give the step a `name` to read those variables.
 
-The file can hold values Terraform marks `sensitive` in cleartext, so write it outside any directory that is published as an artifact, for example under `$(Agent.TempDirectory)`. When the plan contains sensitive values the task deletes the file at the end of the step (`cleanupShowFileIfSensitive`, default `true`), so a later step that reads `$(tfshow.showFilePath)` needs `cleanupShowFileIfSensitive: false`. The file is still deleted if the build is cancelled.
+The file can hold values Terraform marks `sensitive` in cleartext, so write it outside any directory that is published as an artifact, for example under `$(Agent.TempDirectory)`. When the plan contains sensitive values, or the task cannot read the file as a plan or a state, the task deletes the file at the end of the step (`cleanupShowFileIfSensitive`, default `true`), so a later step that reads `$(tfshow.showFilePath)` needs `cleanupShowFileIfSensitive: false`. The file is still deleted if the build is cancelled.
 
 ```yaml
 - task: PipelineTerraformTask@5
@@ -1077,11 +1077,13 @@ The file can hold values Terraform marks `sensitive` in cleartext, so write it o
   condition: eq(variables['tfshow.destroyChangesPresent'], 'true')
 ```
 
-`failOnSensitiveOutputs: true` turns the warning about sensitive plan outputs into a failure and deletes the file first; sensitive resource attributes still only warn. It also applies to `outputTo: 'console'` with `outputFormat: 'json'`, where the step fails before anything is printed.
+`failOnSensitiveOutputs: true` turns the warning about sensitive plan outputs into a failure and deletes the file first; sensitive resource attributes and input variables still only warn. It also fails when the task cannot read the JSON as a plan or a state. It also applies to `outputTo: 'console'` with `outputFormat: 'json'`, where the step fails before anything is printed.
 
 #### Show the current state
 
 Without a plan file in `commandOptions`, `show` prints the current state. `publishStateResults` also attaches a redacted JSON inventory of the state (resources, data sources and outputs, with sensitive values shown as `(sensitive)`) to the Terraform tab of the pipeline run. It has no effect when `commandOptions` names a plan file.
+
+With `outputFormat: 'json'` the state is checked for sensitive values in the same way as a plan, so `failOnSensitiveOutputs` and `cleanupShowFileIfSensitive` apply to it too. A later step that reads a state file written by `outputTo: 'file'` needs `cleanupShowFileIfSensitive: false` when the state holds sensitive values.
 
 ```yaml
 - task: PipelineTerraformTask@5
