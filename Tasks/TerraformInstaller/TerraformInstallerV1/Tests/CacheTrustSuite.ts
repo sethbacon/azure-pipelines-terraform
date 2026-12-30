@@ -213,7 +213,8 @@ export function cacheTrustSuite({ tool, inputs: ownInputs, install, signature }:
         it('a marker holds no credentials', async () => {
             await run([{ inputs: { ...REGISTRY, registryUrl: 'https://user:first-pw@one.example.com' }, downloads: true }]);
             const content = fs.readFileSync(marker(), 'utf8');
-            assert.ok(content.includes('one.example.com') && !/user|first-pw/.test(content), content);
+            assert.match(content, /"source":"registry:https:\/\/one\.example\.com\/? mirror-a"/);
+            assert.doesNotMatch(content, /user|first-pw/);
         });
     });
 }
