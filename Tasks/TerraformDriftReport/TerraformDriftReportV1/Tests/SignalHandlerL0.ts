@@ -57,7 +57,7 @@ describe('index.ts SIGTERM/SIGINT registration -- emergency summary-file scrub t
     beforeEach(() => {
         scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tdr-signal-e2e-'));
         planFile = path.join(scratchDir, 'plan.json');
-        fs.writeFileSync(planFile, '{}');
+        fs.writeFileSync(planFile, '{"resource_changes":[]}');
         killCalls = [];
         exitCalls = [];
 

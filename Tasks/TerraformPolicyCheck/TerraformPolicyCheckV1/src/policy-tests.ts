@@ -7,6 +7,7 @@ import { attachBoundedCapture } from './output-cap';
 import { execWithTimeout, TOOL_EXEC_TIMEOUT_MS } from './exec-timeout';
 import { withFreshSentinelCache } from './sentinel-cache';
 import { assertNoNestedManifest } from './opa-engine';
+import { toSingleLogLine } from './log-markers';
 
 /**
  * `mode: test` -- runs a policy repository's own tests and reports each test
@@ -276,7 +277,7 @@ export async function runPolicyTests(engine: string, agentPath: string, policyDi
     }
 
     for (const c of outcome.cases) {
-        console.log(`${c.skipped ? 'SKIP' : c.passed ? 'PASS' : 'FAIL'} - ${c.group} - ${c.name}`);
+        console.log(toSingleLogLine(`${c.skipped ? 'SKIP' : c.passed ? 'PASS' : 'FAIL'} - ${c.group} - ${c.name}`));
     }
     const failed = outcome.cases.filter(c => !c.passed && !c.skipped);
     const violations = failed.map(c => `Policy test failed: ${c.group} - ${c.name}${c.message ? `: ${c.message}` : ''}`);

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import tasks = require('azure-pipelines-task-lib/task');
 import { isValidSysId } from './image-rewrite';
+import { toSingleLogLine } from './log-markers';
 
 /**
  * Collapse any newline-family character (CR, LF, CRLF, and the Unicode
@@ -11,10 +12,11 @@ import { isValidSysId } from './image-rewrite';
  * ArticleIdLine/WorkflowStateLine lines) are meant to be exactly one line
  * each -- without this, an embedded newline in an author/ServiceNow-supplied
  * field could smuggle in a fake ##vso[...]/##[...] logging command that the
- * agent would then interpret as a separate line (#693).
+ * agent would then interpret as a separate line (#693). The agent also accepts a
+ * marker in the middle of a line, so toSingleLogLine breaks those too.
  */
 export function sanitizeForSingleLineEcho(value: string): string {
-    return value.replace(/\r\n|[\r\n\u2028\u2029]/g, ' ');
+    return toSingleLogLine(value);
 }
 
 /** Upper bound on a ServiceNow-supplied value before it becomes a pipeline output variable. */
@@ -246,7 +248,7 @@ export function findKbArticleJson(): Record<string, unknown> | null {
         console.warn(tasks.loc('MultipleKbJsonFilesFound', candidates.map(c => c.filename).join(', ')));
     }
     candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    console.log(tasks.loc('FoundKbJsonFile', candidates[0].filename));
+    console.log(toSingleLogLine(tasks.loc('FoundKbJsonFile', candidates[0].filename)));
     return candidates[0].data;
 }
 

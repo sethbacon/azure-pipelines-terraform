@@ -28,7 +28,9 @@
                 "changesPresent",
                 "destroyChangesPresent",
                 "showFilePath",
-                "customFilePath"
+                "customFilePath",
+                "policyResult",
+                "policyViolationCount"
             ]
         }
     },

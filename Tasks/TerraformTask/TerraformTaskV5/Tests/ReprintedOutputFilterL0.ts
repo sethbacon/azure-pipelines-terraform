@@ -6,7 +6,7 @@ import * as path from 'path';
 import tasks = require('azure-pipelines-task-lib/task');
 import ado = require('@4cloudguru/pipeline-task-ado');
 import { TerraformCommandHandlerHCP } from '../src/hcp-terraform-command-handler';
-import { neutralizeLoggingCommands } from '../src/logging-commands';
+import { neutralizeLoggingCommands } from '../src/log-markers';
 
 /**
  * CLASS TEST -- logging commands in terraform output that the task prints itself.

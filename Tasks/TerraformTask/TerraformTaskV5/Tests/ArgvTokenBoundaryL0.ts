@@ -15,7 +15,8 @@ import { TerraformCommandHandlerAzureRM } from '../src/azure-terraform-command-h
  * (via a fake object installed under the real tasks.tool()) and assert each
  * structured value arrives as a single, whole .arg() call -- neither split
  * apart nor merged into the .line()-based commandOptions text -- in the same
- * effective order the old spliced string produced.
+ * effective order the old spliced string produced. The command name comes first and
+ * goes through .line(), because `state show` has to arrive as two entries.
  *
  * The MockTestRunner/exec-string harness used elsewhere in this suite can't
  * prove this: the mock ToolRunner's exec-answer matching joins the whole args
@@ -95,7 +96,7 @@ describe('workspace/state/test/forceUnlock -- structured single-value inputs sta
         await handler.workspace();
 
         assert.deepStrictEqual(calls, [
-            { method: 'arg', value: 'workspace select' },
+            { method: 'line', value: 'workspace select' },
             { method: 'arg', value: 'my workspace' },
             { method: 'line', value: '-lock=false' },
         ]);
@@ -114,7 +115,7 @@ describe('workspace/state/test/forceUnlock -- structured single-value inputs sta
         await handler.state();
 
         assert.deepStrictEqual(calls, [
-            { method: 'arg', value: 'state show' },
+            { method: 'line', value: 'state show' },
             { method: 'line', value: '-no-color' },
             { method: 'arg', value: 'module.foo["a b"].resource' },
         ]);
@@ -138,7 +139,7 @@ describe('workspace/state/test/forceUnlock -- structured single-value inputs sta
         await handler.test();
 
         assert.deepStrictEqual(calls, [
-            { method: 'arg', value: 'test' },
+            { method: 'line', value: 'test' },
             { method: 'line', value: '-no-color' },
             { method: 'arg', value: '-junit-xml=C:\\Program Files\\out.xml' },
             { method: 'arg', value: '-filter=My Filter' },
@@ -157,7 +158,7 @@ describe('workspace/state/test/forceUnlock -- structured single-value inputs sta
         await handler.forceUnlock();
 
         assert.deepStrictEqual(calls, [
-            { method: 'arg', value: 'force-unlock' },
+            { method: 'line', value: 'force-unlock' },
             { method: 'arg', value: '-force' },
             { method: 'line', value: '-no-color' },
             { method: 'arg', value: 'lock id with spaces' },
@@ -180,12 +181,12 @@ describe('workspace/state/test/forceUnlock -- structured single-value inputs sta
         await (handler as any).runDestroyPlanForSummary(planFilePath, 'DummyWorkingDirectory');
 
         assert.deepStrictEqual(calls, [
-            { method: 'arg', value: 'plan' },
+            { method: 'line', value: 'plan' },
             { method: 'arg', value: '-destroy' },
             { method: 'arg', value: `-out=${planFilePath}` },
         ]);
         // The defect this guards against: a single .line() call carrying both
         // flags concatenated, which word-splits "Program" and "Files\..." apart.
-        assert.ok(!calls.some(c => c.method === 'line'), 'expected no .line() call -- -destroy/-out= must be discrete .arg() tokens, not word-split additionalArgs');
+        assert.ok(!calls.slice(1).some(c => c.method === 'line'), 'expected no .line() call after the command name -- -destroy/-out= must be discrete .arg() tokens, not word-split additionalArgs');
     });
 });

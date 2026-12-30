@@ -126,6 +126,7 @@ import './SecretUnmaskedSurfaceClassL0';
 import './LoggingCommandFilterL0';
 import './ReprintedOutputFilterL0';
 import './SecureVarFileGrammarL0';
+import './SubcommandArgumentsL0';
 
 describe('Terraform Test Suite', function () {
 
