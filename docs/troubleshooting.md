@@ -421,6 +421,22 @@ too old to load), and give the agent registry access or a provider mirror
 - For a boolean `allow`-style rule, set `failMode: defined` instead of the
   default `nonEmpty`.
 
+### OPA: "OPA evaluated no input, so no policy was checked"
+
+`opa exec` chooses how to read an input by its file extension: `.json`, `.yaml` or
+`.yml`, in lower case. It skips any other file, reports nothing and exits 0. The
+task fails the step in that case, because no policy looked at the plan. Save the
+plan JSON under a name that ends in `.json`, for example with
+`terraform show -json tfplan > plan.json`, and pass that file as `inputFile`.
+
+### Drift report: "is valid JSON but not a Terraform plan, so drift was not checked"
+
+`planJsonFile` holds JSON without the parts of a plan. The usual cause is
+`terraform show -json` without a plan file: it prints the current state. Name the
+saved plan in the command, as in `terraform show -json tfplan`, or use the `show`
+command of `PipelineTerraformTask@5` on the plan file. If drift is reported to a
+callback, it has received the report marked `unparseable`.
+
 ### OPA: "Failed to parse 'opa exec' output as JSON"
 
 The task expects machine-readable `opa exec` output. Ensure the installed binary

@@ -7,6 +7,7 @@ import { summarize, moduleCallsPlan, Plan, Result } from '@4cloudguru/terraform-
 import { postJsonWithRetry, truncateBody, resolveRejectUnauthorized, resolveFailOnCallbackError, assertRejectUnauthorizedNotAgainstPublicHost } from './callback';
 import { writeSarif } from './sarif';
 import { isWithinWorkingDirectory } from './path-containment';
+import { withResourceChanges } from './plan-document';
 import { writeSecretFile, scrubFile, readUrlInput, readSecretInput } from '@4cloudguru/pipeline-task-ado';
 
 /**
@@ -192,7 +193,7 @@ async function run(): Promise<void> {
         } catch (err) {
             throw new Error(tasks.loc('PlanFileInvalidJson', planFile, err instanceof Error ? err.message : err));
         }
-        const result = summarize(plan);
+        const result = summarize(withResourceChanges(plan));
 
         const detail = tasks.getInput('detail', false) || '';
         const includeProvenance = tasks.getBoolInput('includeModuleProvenance', false);
@@ -223,20 +224,26 @@ async function run(): Promise<void> {
         summaryFile = path.join(tempDir, `tsm-drift-report-${randomUUID()}.json`);
         writeSecretFile(summaryFile, JSON.stringify(body, null, 2));
 
-        tasks.setVariable('driftDetected', String(result.drifted), false, true);
-        tasks.setVariable('addedCount', String(result.added), false, true);
-        tasks.setVariable('changedCount', String(result.changed), false, true);
-        tasks.setVariable('destroyedCount', String(result.destroyed), false, true);
         tasks.setVariable('summaryFilePath', summaryFile, false, true);
 
-        if (tasks.getBoolInput('sarifOutput', false)) {
-            sarifFile = writeSarif(result, tasks.getInput('sarifPath', false), tempDir);
-            tasks.setVariable('sarifFilePath', sarifFile, false, true);
-        }
+        // A document that is not a plan has zero counts and drifted=false, the same
+        // as a clean plan. Its counts are not reported anywhere on the agent, and the
+        // step fails below; the callback still tells TSM that the check was not done.
+        if (!result.unparseable) {
+            tasks.setVariable('driftDetected', String(result.drifted), false, true);
+            tasks.setVariable('addedCount', String(result.added), false, true);
+            tasks.setVariable('changedCount', String(result.changed), false, true);
+            tasks.setVariable('destroyedCount', String(result.destroyed), false, true);
 
-        console.log(
-            tasks.loc('DriftSummary', result.drifted, result.added, result.changed, result.destroyed, result.summary.length),
-        );
+            if (tasks.getBoolInput('sarifOutput', false)) {
+                sarifFile = writeSarif(result, tasks.getInput('sarifPath', false), tempDir);
+                tasks.setVariable('sarifFilePath', sarifFile, false, true);
+            }
+
+            console.log(
+                tasks.loc('DriftSummary', result.drifted, result.added, result.changed, result.destroyed, result.summary.length),
+            );
+        }
 
         const callbackUrl = readUrlInput('callbackUrl', false);
         const callbackToken = readSecretInput('callbackToken', false);
@@ -279,7 +286,9 @@ async function run(): Promise<void> {
             tasks.warning(tasks.loc('CallbackUrlAndTokenRequired'));
         }
 
-        if (result.drifted && tasks.getBoolInput('failOnDrift', false)) {
+        if (result.unparseable) {
+            tasks.setResult(tasks.TaskResult.Failed, tasks.loc('PlanFileNotAPlan', planFile));
+        } else if (result.drifted && tasks.getBoolInput('failOnDrift', false)) {
             tasks.setResult(tasks.TaskResult.Failed, tasks.loc('DriftDetectedFailed', result.summary.length));
         } else {
             tasks.setResult(tasks.TaskResult.Succeeded, result.drifted ? tasks.loc('DriftDetectedMessage') : tasks.loc('NoDriftMessage'));

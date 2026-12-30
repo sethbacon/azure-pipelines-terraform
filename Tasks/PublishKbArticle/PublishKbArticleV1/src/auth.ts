@@ -1,6 +1,7 @@
 import tasks = require('azure-pipelines-task-lib/task');
 import { snRequest, withRetry } from './servicenow-http';
 import { baseUrl } from './servicenow-client';
+import { toSingleLogLine } from './log-markers';
 
 /**
  * Obtain an OAuth token from ServiceNow using client credentials grant.
@@ -43,7 +44,7 @@ export async function getOAuthToken(instance: string, clientId: string, clientSe
                 JSON.stringify(clientSecret).slice(1, -1),
             ],
         }), {
-            log: (message) => console.log(`[WARN] ${message}`),
+            log: (message) => console.log(toSingleLogLine(`[WARN] ${message}`)),
         });
         const token = response.data.access_token as string;
         tasks.setSecret(token);
