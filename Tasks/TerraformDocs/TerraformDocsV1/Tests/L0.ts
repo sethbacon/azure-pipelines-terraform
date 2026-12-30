@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import * as path from 'path';
+import * as os from 'os';
 
 // Direct unit tests for the argument builder.
 import './ArgsBuilderL0';
@@ -70,7 +71,7 @@ describe('TerraformDocs Test Suite', function () {
       assert(tr.succeeded, 'task should have succeeded');
       assert(tr.errorIssues.length === 0, 'should have no errors. errors: ' + tr.errorIssues);
       assert(
-        tr.stdout.includes(`##vso[task.setvariable variable=generatedFilePath;isOutput=true;issecret=false;]${generated}\n`),
+        tr.stdout.includes(`##vso[task.setvariable variable=generatedFilePath;isOutput=true;issecret=false;]${generated}${os.EOL}`),
         'should set the generatedFilePath output variable'
       );
     }, tr);

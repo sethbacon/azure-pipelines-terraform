@@ -8,9 +8,8 @@ import { HttpPreflightError } from '../src/https-client';
 const tp = path.join(__dirname, '..', 'src', 'index.js');
 const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
 
-const dir = path.join(os.tmpdir(), 'tdr-cb-no-answer');
-fs.rmSync(dir, { recursive: true, force: true });
-fs.mkdirSync(dir, { recursive: true });
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tdr-cb-no-answer-'));
+process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 const planFile = path.join(dir, 'plan.json');
 fs.writeFileSync(
     planFile,

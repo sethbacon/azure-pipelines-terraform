@@ -231,8 +231,9 @@ describe('execWithTimeout -- what a timeout of terraform says about the state (#
         ['killed: the state can be locked', undefined, 'TerraformCommandTimedOut TerraformKilled'],
         ['stopped by itself: nothing to check', 1, 'TerraformCommandTimedOut'],
     ] as const) {
-        it(name, async function () {
-            if (process.platform === 'win32' && exitCodeOnInterrupt !== undefined) this.skip();
+        // Windows has no interrupt that a process could react to.
+        if (process.platform === 'win32' && exitCodeOnInterrupt !== undefined) continue;
+        it(name, async () => {
             t.getInput = (input: string) => (input === 'commandTimeoutMinutes' ? '1' : undefined);
             t.loc = (key: string) => key;
             const setTimeoutOriginal = global.setTimeout;
