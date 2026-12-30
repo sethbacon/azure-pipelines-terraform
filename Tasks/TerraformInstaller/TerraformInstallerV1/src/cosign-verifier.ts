@@ -9,7 +9,7 @@ import { pipeline } from 'stream/promises';
 import { fetchBufferAllow404 } from './http-client';
 import { reworded } from './fetch-errors';
 import { retryAsync, VerificationFailure, discardArtifactOnFailure } from '@4cloudguru/pipeline-task-core';
-import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool } from './tool-integrity';
+import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, CacheTrust } from './tool-integrity';
 import { COSIGN_PINNED_TAG, COSIGN_PINNED_VERSION, resolveCosignPin } from './cosign-pins';
 
 /**
@@ -101,6 +101,8 @@ function resolveAmbientCosign(required: boolean): string | null {
  * be obtained AND verification is not required.
  */
 async function resolveManagedCosign(required: boolean): Promise<string | null> {
+    // The digest shipped with the task is as strong as a signature, and no input lowers it.
+    const pinned: CacheTrust = { source: `pin:${COSIGN_PINNED_TAG}`, signatureRequired: true, signed: true };
     const platform = getPlatformString();
     const pin = resolveCosignPin(platform, os.arch());
     if (!pin) {
@@ -124,7 +126,7 @@ async function resolveManagedCosign(required: boolean): Promise<string | null> {
         // asset is re-downloaded rather than admitted. The pin alone is enough for an
         // entry without a marker (cached by 1.23.0 or earlier): it needs no download,
         // so an offline agent can keep using its cosign.
-        const markerVerified = await verifyCachedTool(cachedDir, cachedExe, cacheLabel).catch((error: unknown) => {
+        const markerVerified = await verifyCachedTool(cachedDir, cachedExe, cacheLabel, pinned).catch((error: unknown) => {
             // verifyCachedTool throws a BARE Error when a well-formed marker no
             // longer matches the cached executable -- i.e. the verifier itself was
             // altered on this agent since it was verified. Retype it (#589/19):
@@ -134,7 +136,7 @@ async function resolveManagedCosign(required: boolean): Promise<string | null> {
         });
         const verified = (await hashFile(cachedExe)).toLowerCase() === pin.sha256.toLowerCase();
         if (verified && !markerVerified) {
-            await writeCacheIntegrityMarker(cachedDir, cachedExe);
+            await writeCacheIntegrityMarker(cachedDir, cachedExe, pinned);
         }
         if (verified) {
             tasks.debug(`Reusing the cached, pin-verified ${cacheLabel} at ${cachedExe}.`);
@@ -181,7 +183,7 @@ async function resolveManagedCosign(required: boolean): Promise<string | null> {
         // Only ever record a marker for an artifact this run actually verified
         // against the pin (#136) -- a marker written for an unverified binary would
         // make a later cache hit "verify" nothing.
-        await writeCacheIntegrityMarker(toolDir, exePath);
+        await writeCacheIntegrityMarker(toolDir, exePath, pinned);
     }
     console.log(`Installed the pinned cosign ${COSIGN_PINNED_TAG} at ${exePath} (SHA256 ${pin.sha256}) for OpenTofu signature verification.`);
     return exePath;
@@ -271,6 +273,8 @@ export function buildOpenTofuCertIdentityRegexp(version: string): string {
  *   a policy failure, not a transient outage).
  * - If signature verification fails, throws (hard fail).
  *
+ * Returns whether the signature was verified; false only when it was skipped.
+ *
  * `required` is a MANDATORY parameter, deliberately with no default (#1030):
  * every current call site already passes an explicit value, so this changes
  * nothing live -- it exists so a FUTURE call site that forgets the argument
@@ -291,7 +295,7 @@ export async function verifyCosignSignature(
     required: boolean,
     expectedCosignSha256?: string,
     cosignSource: CosignSource = 'managed'
-): Promise<void> {
+): Promise<boolean> {
     // The whole point of #1027/#1118: on the shipped default this resolves a
     // binary the task downloaded and hashed against a shipped pin, and the ambient
     // PATH is never consulted at all. `ambient` is an explicit operator opt-out.
@@ -299,7 +303,7 @@ export async function verifyCosignSignature(
         ? resolveAmbientCosign(required)
         : await resolveManagedCosign(required);
     if (cosignPath === null) {
-        return;
+        return false;
     }
 
     // Log the resolved binary's actual SHA256 unconditionally -- not only when an
@@ -368,7 +372,7 @@ export async function verifyCosignSignature(
             throw new VerificationFailure(`Cosign signature or certificate file unavailable and verification is required. Signature: ${signatureUrl}, Certificate: ${certificateUrl}`);
         }
         tasks.warning('Cosign signature/certificate files unavailable (404). Skipping verification.');
-        return;
+        return false;
     }
 
     // #887: prefer Agent.TempDirectory (auto-purged by the ADO agent at job end)
@@ -406,6 +410,7 @@ export async function verifyCosignSignature(
             throw new Error('Cosign verification failed with non-zero exit code');
         }
         tasks.debug('Cosign signature verification passed');
+        return true;
     } catch (error) {
         // The signature/certificate material was obtained and cosign ran against
         // it — a failure here is a verification failure (typed so the cache-hit

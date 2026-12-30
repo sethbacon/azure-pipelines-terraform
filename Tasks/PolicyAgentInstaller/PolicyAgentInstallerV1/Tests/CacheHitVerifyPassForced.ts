@@ -36,7 +36,7 @@ tr.registerMock('fs', {
     existsSync: (p: string) => p.includes('.installer-verified.sha256'), // marker EXISTS
     readFileSync: (p: string, _enc?: string) => {
         if (p.includes('.installer-verified.sha256')) {
-            return BINARY_HASH; // and MATCHES the cached binary's content below
+            return `${BINARY_HASH}\n${JSON.stringify({ source: 'upstream', signatureRequired: true, signed: true })}`; // and MATCHES the cached binary's content below
         }
         return Buffer.from('shared-binary-content');
     },

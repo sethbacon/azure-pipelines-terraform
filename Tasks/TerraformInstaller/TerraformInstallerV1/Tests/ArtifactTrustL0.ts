@@ -192,16 +192,19 @@ const SITE_ROWS: SiteRow[] = [
 
 // --- Table B: the cache-integrity marker's edge states ----------------------
 
+const SIGNED = { source: 'upstream', signatureRequired: true, signed: true };
+const SIGNED_LINE = JSON.stringify(SIGNED);
+
 type MarkerRow = {
     what: string;
-    /** Marker content; undefined = no marker file. 'MATCH' = the executable's real digest. */
+    /** Marker content; undefined = no marker file. 'MATCH' in it stands for the executable's real digest. */
     marker?: string;
     /** verifyCachedTool outcome: false = unverifiable (escalate), true = verified, 'throws' = real mismatch. */
     expect: true | false | 'throws';
 };
 
 /**
- * Rows expecting `false` go RED if CACHE_INTEGRITY_MARKER_PATTERN validation is
+ * Rows expecting `false` go RED if the marker's SHA256_PATTERN validation is
  * removed or inverted — they then throw a tampering-shaped CachedToolVerificationFailed,
  * which is exactly the brick #198 describes. The `'throws'` row goes RED if the
  * validation is widened so far that a genuine mismatch stops failing.
@@ -214,8 +217,19 @@ const MARKER_ROWS: MarkerRow[] = [
     { what: 'an over-long marker (65 hex characters)', marker: 'a'.repeat(65), expect: false },
     { what: 'a 64-character marker that is not hex', marker: 'z'.repeat(64), expect: false },
     { what: 'a marker carrying a filename as well as a digest', marker: `${'a'.repeat(64)}  terraform`, expect: false },
-    { what: 'a well-formed marker that matches the cached executable', marker: 'MATCH', expect: true },
-    { what: 'a well-formed marker that does NOT match (real tampering)', marker: 'b'.repeat(64), expect: 'throws' },
+    { what: 'a record of the verification without a digest', marker: SIGNED_LINE, expect: false },
+    { what: 'a digest that is cut off before the record', marker: `${'a'.repeat(63)}\n${SIGNED_LINE}`, expect: false },
+    { what: 'a digest alone, which does not say how the tool was verified', marker: 'MATCH', expect: false },
+    { what: 'a record cut off in the middle', marker: `MATCH\n${SIGNED_LINE.slice(0, -5)}`, expect: false },
+    { what: 'JSON that is not a record', marker: 'MATCH\nnull', expect: false },
+    { what: 'a record in which the signature is not a boolean', marker: `MATCH\n${JSON.stringify({ ...SIGNED, signed: 'yes' })}`, expect: false },
+    { what: 'a marker of a signed release that matches the cached executable', marker: `MATCH\n${SIGNED_LINE}`, expect: true },
+    { what: 'a digest alone that does NOT match (real tampering)', marker: 'b'.repeat(64), expect: 'throws' },
+    { what: 'a complete marker that does NOT match (real tampering)', marker: `${'b'.repeat(64)}\n${SIGNED_LINE}`, expect: 'throws' },
+    {
+        what: 'a marker of an unsigned release that does NOT match', expect: 'throws',
+        marker: `${'b'.repeat(64)}\n${JSON.stringify({ ...SIGNED, signed: false, signatureRequired: false })}`,
+    },
 ];
 
 // --- Table C: end-to-end through the task ----------------------------------
@@ -440,19 +454,19 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
         for (const row of MARKER_ROWS) {
             it(`${row.expect === 'throws' ? 'fails on' : `reports ${row.expect} for`} ${row.what}`, async () => {
                 if (row.marker !== undefined) {
-                    fs.writeFileSync(dir + MARKER, row.marker === 'MATCH' ? actualDigest() : row.marker);
+                    fs.writeFileSync(dir + MARKER, row.marker.replace('MATCH', actualDigest()));
                 }
                 if (row.expect === 'throws') {
-                    await assert.rejects(verifyCachedTool(dir, exe, 'terraform 1.9.8'));
+                    await assert.rejects(verifyCachedTool(dir, exe, 'terraform 1.9.8', SIGNED));
                     return;
                 }
-                assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8'), row.expect);
+                assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8', SIGNED), row.expect);
             });
         }
 
         it('writes the marker atomically, leaving no temp file behind', async () => {
-            await writeCacheIntegrityMarker(dir, exe);
-            assert.strictEqual(fs.readFileSync(dir + MARKER, 'utf8'), actualDigest());
+            await writeCacheIntegrityMarker(dir, exe, SIGNED);
+            assert.strictEqual(fs.readFileSync(dir + MARKER, 'utf8'), `${actualDigest()}\n${SIGNED_LINE}`);
             assert.deepStrictEqual(
                 fs.readdirSync(root).filter(f => f.endsWith('.tmp')), [],
                 'an atomic write must not leave a temp file behind',
@@ -461,9 +475,9 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
 
         it('heals a torn marker: re-writing restores a verifiable entry', async () => {
             fs.writeFileSync(dir + MARKER, 'aabbccddeeff');
-            assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8'), false, 'a torn marker must read as unverifiable');
-            await writeCacheIntegrityMarker(dir, exe);
-            assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8'), true, 're-writing must restore a verifiable entry');
+            assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8', SIGNED), false, 'a torn marker must read as unverifiable');
+            await writeCacheIntegrityMarker(dir, exe, SIGNED);
+            assert.strictEqual(await verifyCachedTool(dir, exe, 'terraform 1.9.8', SIGNED), true, 're-writing must restore a verifiable entry');
         });
     });
 

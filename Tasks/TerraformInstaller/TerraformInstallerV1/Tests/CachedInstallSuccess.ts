@@ -31,7 +31,7 @@ tr.registerMock('fs', {
     existsSync: (p: string) => p.includes('.installer-verified.sha256'),
     readFileSync: (p: string, _enc?: string) => {
         if (p.includes('.installer-verified.sha256')) {
-            return CACHED_EXE_HASH;
+            return `${CACHED_EXE_HASH}\n${JSON.stringify({ source: 'upstream', signatureRequired: true, signed: true })}`;
         }
         return Buffer.from('cached-exe-content');
     },

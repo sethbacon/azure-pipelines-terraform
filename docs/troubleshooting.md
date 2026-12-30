@@ -98,6 +98,12 @@ such option.
 
 ---
 
+### Installers verify each cached version again once
+
+Applies to `PipelineTerraformInstaller`, `PipelinePolicyAgentInstaller` and `PipelineTerraformDocsInstaller` on agents that keep their tool cache. The cache now records how a version was verified, and a version cached by 1.23.1 or earlier has no such record. The first job that uses it downloads the release again and compares the two. Later jobs use the cache as before.
+
+If the agent cannot reach the source, the job uses the cached version with a warning, or fails if `requireOnlineReverification` or `forceOnlineReverification` is set. To end the warning, let one job reach the source, for example with `downloadSource: mirror`. If the source does not publish the signature that the job requires, the job fails: set `requireGpgSignature` or `requireCosignVerification` to `false` only if you accept that.
+
 ## Authentication Errors
 
 ### Azure — "The access token is from the wrong issuer"

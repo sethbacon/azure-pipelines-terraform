@@ -13,7 +13,7 @@ import { OPENTOFU_GPG_PUBLIC_KEY } from './opentofu-gpg-key';
 import { CosignSource, verifyCosignSignature } from './cosign-verifier';
 import { retryAsync, parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages, validateUrlPathSegment, assertPlainUrlBase, VerificationFailure, discardArtifactOnFailure, extractUrlTokenSecrets, redactUrl, scrubSecretsFromMessage, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { maskOperatorUrlCredentials, resolveVersionFromRegistry } from './registry-version-resolver';
-import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker } from './tool-integrity';
+import { getPlatformString, hashFile, verifySha256, writeCacheIntegrityMarker, verifyCachedTool, removeOtherFiles, admitReverifiedTool, removeCacheIntegrityMarker, CacheRequirement } from './tool-integrity';
 import { isSourceUnreachable, reworded } from './fetch-errors';
 // Re-exported so this module's public surface is unchanged by the move to the
 // shared copy: existing importers and tests keep resolving them here (#996).
@@ -64,6 +64,9 @@ const DOWNLOAD_RETRY = { retries: 2, baseDelayMs: 250, maxBackoffMs: 2000 };
  * release and a mirror serving the same files carry the cosign material and use cosign.
  */
 type BinaryName = typeof terraformToolName | typeof tofuToolName;
+
+/** `verified`: the checksum matched. `signed`: that checksum was covered by a valid signature. */
+interface DownloadedZip { zipPath: string; verified: boolean; signed: boolean }
 
 /**
  * The pinned public key a binary's SHA256SUMS GPG signature must verify under, chosen by
@@ -119,6 +122,23 @@ function readCosignInputs(): { requireCosign: boolean; cosignSha256: string | un
     return { requireCosign, cosignSha256, cosignSource };
 }
 
+/** What this job's inputs ask of the binary, in the terms a cache marker records. */
+function cacheRequirement(downloadSource: string, binaryName: BinaryName): CacheRequirement {
+    // The registry carries only GPG signatures, also for OpenTofu.
+    const cosigned = binaryName === tofuToolName && downloadSource !== "registry";
+    const signatureRequired = getBoolInputDefaultTrue(cosigned ? "requireCosignVerification" : "requireGpgSignature");
+    switch (downloadSource) {
+        case "registry": {
+            const { registryUrl, mirrorName } = readRegistryInputs();
+            return { source: `registry:${redactUrlUserInfo(registryUrl)} ${mirrorName}`, signatureRequired };
+        }
+        case "mirror":
+            return { source: `mirror:${redactUrlUserInfo(readMirrorBaseUrl())}`, signatureRequired };
+        default:
+            return { source: "upstream", signatureRequired };
+    }
+}
+
 export async function downloadTerraform(inputVersion: string): Promise<string> {
     const binary = tasks.getInput("binary") || "terraform";
 
@@ -148,15 +168,12 @@ export async function downloadTerraform(inputVersion: string): Promise<string> {
     const cacheHit = !!cachedToolPath;
 
     // Step 3: Download, extract, and cache if not found
-    let verified = false;
+    let download: DownloadedZip | undefined;
     if (!cachedToolPath) {
-        let zipPath: string;
         switch (downloadSource) {
             case "registry": {
                 const { registryUrl, mirrorName } = readRegistryInputs();
-                const result = await downloadZipFromRegistry(version, registryUrl, mirrorName);
-                zipPath = result.zipPath;
-                verified = result.verified;
+                download = await downloadZipFromRegistry(version, registryUrl, mirrorName);
                 // Strip any embedded basic-auth userinfo before persisting the source
                 // into a downstream-readable pipeline variable (#586).
                 tasks.setVariable('terraformDownloadedFrom', `registry:${redactUrlUserInfo(registryUrl)}`);
@@ -164,22 +181,19 @@ export async function downloadTerraform(inputVersion: string): Promise<string> {
             }
             case "mirror": {
                 const mirrorBaseUrl = readMirrorBaseUrl();
-                const result = await downloadZipFromMirror(version, mirrorBaseUrl);
-                zipPath = result.zipPath;
-                verified = result.verified;
+                download = await downloadZipFromMirror(version, mirrorBaseUrl);
                 // Strip any embedded basic-auth userinfo before persisting the source
                 // into a downstream-readable pipeline variable (#586).
                 tasks.setVariable('terraformDownloadedFrom', `mirror:${redactUrlUserInfo(mirrorBaseUrl)}`);
                 break;
             }
             default: { // "hashicorp"
-                zipPath = await downloadZipFromHashiCorp(version);
-                verified = true;
+                download = await downloadZipFromHashiCorp(version);
                 tasks.setVariable('terraformDownloadedFrom', 'hashicorp');
             }
         }
 
-        const terraformUnzippedPath = await tools.extractZip(zipPath);
+        const terraformUnzippedPath = await tools.extractZip(download.zipPath);
         removeOtherFiles(terraformUnzippedPath, terraformToolName + getExecutableExtension());
         cachedToolPath = await tools.cacheDir(terraformUnzippedPath, terraformToolName, version);
     } else {
@@ -195,25 +209,28 @@ export async function downloadTerraform(inputVersion: string): Promise<string> {
         fs.chmodSync(terraformPath, "755");
     }
 
+    const requirement = cacheRequirement(downloadSource, terraformToolName);
     if (cacheHit) {
         // A version cached by a possibly-earlier job on this (potentially persistent,
         // self-hosted) agent is being reused without re-running the verification this
         // job demands. Re-verify against the local integrity marker recorded when it
         // was originally downloaded and verified — see verifyCachedTool — and, when
-        // no marker exists (cached before markers, or cached with verification
-        // disabled), re-verify against a freshly downloaded, verified release.
+        // it does not show the verification this job requires (no marker, or one left by
+        // a job with a weaker requirement or another source), re-verify against a freshly
+        // downloaded, verified release.
         //
         // forceOnlineReverification (default false) escalates even on a marker PASS:
         // the marker lives in the same tool cache as the executable (see verifyCachedTool's
         // trust-boundary note), so an operator who does not trust that boundary on a
         // given agent can require the online check unconditionally instead.
         const forceReverify = tasks.getBoolInput("forceOnlineReverification", false);
-        const markerVerified = await verifyCachedTool(cachedToolPath, terraformPath, `terraform ${version}`);
+        const markerVerified = await verifyCachedTool(cachedToolPath, terraformPath, `terraform ${version}`, requirement);
         if (!markerVerified || forceReverify) {
             await reverifyUnmarkedCacheEntry(
                 `terraform ${version}`,
                 cachedToolPath,
                 terraformPath,
+                requirement,
                 () => downloadVerifiedZipForReverify(downloadSource, version),
                 findTerraformExecutable,
                 markerVerified ? 'forced' : 'unmarked',
@@ -221,8 +238,8 @@ export async function downloadTerraform(inputVersion: string): Promise<string> {
         }
     } else {
         removeCacheIntegrityMarker(cachedToolPath);
-        if (verified) {
-            await writeCacheIntegrityMarker(cachedToolPath, terraformPath);
+        if (download?.verified) {
+            await writeCacheIntegrityMarker(cachedToolPath, terraformPath, { ...requirement, signed: download.signed });
         }
     }
 
@@ -270,7 +287,7 @@ async function resolveVersionFromHashiCorp(inputVersion: string): Promise<string
 
 // --- Download strategies ---
 
-async function downloadZipFromHashiCorp(version: string): Promise<string> {
+async function downloadZipFromHashiCorp(version: string): Promise<DownloadedZip> {
     const downloadUrl = getHashiCorpDownloadUrl(version);
     const fileName = `${terraformToolName}-${version}-${uuidV4()}.zip`;
     let zipPath: string;
@@ -304,10 +321,10 @@ async function downloadZipFromHashiCorp(version: string): Promise<string> {
         tasks.warning(tasks.loc("GpgVerificationSkippedChecksumOnly"));
     }
 
-    return zipPath;
+    return { zipPath, verified: true, signed: gpgVerified };
 }
 
-async function downloadZipFromRegistry(version: string, registryUrl: string, mirrorName: string, binaryName: BinaryName = terraformToolName): Promise<{ zipPath: string; verified: boolean }> {
+async function downloadZipFromRegistry(version: string, registryUrl: string, mirrorName: string, binaryName: BinaryName = terraformToolName): Promise<DownloadedZip> {
     // registryUrl may embed basic-auth userinfo; mask it before it can reach a log
     // via infoUrl in any error/warning below (#586).
     maskOperatorUrlCredentials(registryUrl);
@@ -464,7 +481,7 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
             // real GPG-anchored verification (#1024/21).
             tasks.warning(tasks.loc(binaryName === tofuToolName ? "OpenTofuRegistryTrustAnchorIsChecksumOnly" : "RegistryTrustAnchorIsChecksumOnly", infoUrl));
         }
-        return { zipPath, verified: true };
+        return { zipPath, verified: true, signed: gpgVerified };
     }
 
     if (data.sha256) {
@@ -480,7 +497,7 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
         // alternatives (a registry that advertises OpenTofu's signed SHA256SUMS,
         // a cosign-verified mirror, or the upstream release).
         tasks.warning(tasks.loc(binaryName === tofuToolName ? "OpenTofuRegistryTrustAnchorIsChecksumOnly" : "RegistryTrustAnchorIsChecksumOnly", infoUrl));
-        return { zipPath, verified: true };
+        return { zipPath, verified: true, signed: false };
     } else if (getBoolInputDefaultTrue("requireChecksum")) {
         // Empty sha256 means no local integrity check is possible. Fail closed when
         // the operator requires checksum verification rather than trusting the binary.
@@ -501,10 +518,10 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
     } else {
         tasks.warning(`SHA256 not provided by registry for ${infoUrl}; skipping local verification (trusting the registry's server-side verification only). Set requireChecksum to enforce a local check.`);
     }
-    return { zipPath, verified: false };
+    return { zipPath, verified: false, signed: false };
 }
 
-async function downloadZipFromMirror(version: string, mirrorBaseUrl: string, binaryName: BinaryName = terraformToolName): Promise<{ zipPath: string; verified: boolean }> {
+async function downloadZipFromMirror(version: string, mirrorBaseUrl: string, binaryName: BinaryName = terraformToolName): Promise<DownloadedZip> {
     // mirrorBaseUrl may embed basic-auth userinfo; mask it before it can reach a log
     // via the rejection message or any derived download URL below (#586).
     maskOperatorUrlCredentials(mirrorBaseUrl);
@@ -594,23 +611,23 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string, bin
             throw new VerificationFailure(`cosign signature verification is required but the mirror did not publish a SHA256SUMS file to verify (${sha256SumsUrl}). Set requireCosignVerification to false for mirrors that do not serve signed checksums.`);
         }
         tasks.warning(`SHA256 verification skipped for mirror download: no SHA256SUMS published at ${sha256SumsUrl}.`);
-        return { zipPath, verified: false };
+        return { zipPath, verified: false, signed: false };
     }
 
     // The SHA256SUMS exists: verify its signature (GPG against HashiCorp's pinned key
     // for Terraform; cosign for OpenTofu -- a missing signature is fatal only when the
     // matching require* toggle is set), then verify the zip's hash. A missing asset
     // entry or a hash mismatch is fatal.
-    let mirrorGpgVerified = false;
+    let signed = false;
     await discardArtifactOnFailure(zipPath, async () => {
         if (cosign) {
-            await verifyCosignSignature(sumsBody, sha256SumsSigUrl, `${sha256SumsUrl}.pem`, version, cosign.requireCosign, cosign.cosignSha256, cosign.cosignSource);
+            signed = await verifyCosignSignature(sumsBody, sha256SumsSigUrl, `${sha256SumsUrl}.pem`, version, cosign.requireCosign, cosign.cosignSha256, cosign.cosignSource);
         } else {
-            mirrorGpgVerified = await verifyGpgSignature(sumsBody, sha256SumsSigUrl, requireGpg);
+            signed = await verifyGpgSignature(sumsBody, sha256SumsSigUrl, requireGpg);
         }
         await verifySha256(zipPath, parseSha256(sumsBody, zipFileName));
     }, discardLog);
-    if (!cosign && !mirrorGpgVerified) {
+    if (!cosign && !signed) {
         // The .sig was genuinely absent and requireGpgSignature is false: disclose
         // the weaker, checksum-only trust level instead of a bare success that
         // reads identically to a real GPG-anchored verification (#1024/21). The
@@ -618,7 +635,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string, bin
         // when it skips because the signature or certificate is unavailable.
         tasks.warning(tasks.loc("GpgVerificationSkippedChecksumOnly"));
     }
-    return { zipPath, verified: true };
+    return { zipPath, verified: true, signed };
 }
 
 // --- Helpers ---
@@ -644,11 +661,10 @@ export function parseSha256(sha256SumsContent: string, zipFileName: string): str
 }
 
 /**
- * #496: a cache hit with NO integrity marker means the tool was cached either
- * before markers existed or by a job that ran with checksum verification
- * disabled — the two cross-job trust gaps the issue names (a persistent agent
- * silently serving a never-verified binary to later jobs that demand full
- * verification). When this job demands verification (requireChecksum, default
+ * #496: a cache hit without an integrity marker that satisfies this job means the
+ * tool was cached before markers existed (or recorded how a tool was verified), or by
+ * a job with a weaker requirement or another source — the cross-job trust gaps in which
+ * a persistent agent silently serves a binary to later jobs that demand more. When this job demands verification (requireChecksum, default
  * true), re-download the release through the exact same source/verification path
  * a fresh install would use and require the cached executable to byte-match the
  * freshly verified one:
@@ -672,7 +688,8 @@ async function reverifyUnmarkedCacheEntry(
     toolLabel: string,
     toolDir: string,
     cachedExePath: string,
-    downloadVerifiedZip: () => Promise<string>,
+    requirement: CacheRequirement,
+    downloadVerifiedZip: () => Promise<DownloadedZip>,
     findExe: (rootFolder: string) => string,
     reason: 'unmarked' | 'forced' = 'unmarked',
 ): Promise<void> {
@@ -687,9 +704,9 @@ async function reverifyUnmarkedCacheEntry(
     } else {
         console.log(tasks.loc("ReverifyingCachedTool", toolLabel));
     }
-    let zipPath: string;
+    let download: DownloadedZip;
     try {
-        zipPath = await downloadVerifiedZip();
+        download = await downloadVerifiedZip();
     } catch (err) {
         if (!isSourceUnreachable(err)) {
             throw err;
@@ -708,7 +725,7 @@ async function reverifyUnmarkedCacheEntry(
         tasks.warning(tasks.loc("CachedToolReverificationUnavailable", toolLabel, err instanceof Error ? err.message : String(err)));
         return;
     }
-    const freshDir = await tools.extractZip(zipPath);
+    const freshDir = await tools.extractZip(download.zipPath);
     const freshExePath = findExe(freshDir);
     if (!freshExePath) {
         throw new Error(tasks.loc("TerraformNotFoundInFolder", freshDir));
@@ -718,7 +735,7 @@ async function reverifyUnmarkedCacheEntry(
     if (freshHash !== cachedHash) {
         throw new Error(tasks.loc("CachedToolReverificationMismatch", toolLabel, freshHash, cachedHash));
     }
-    await admitReverifiedTool(toolDir, cachedExePath, toolLabel);
+    await admitReverifiedTool(toolDir, cachedExePath, toolLabel, { ...requirement, signed: download.signed });
     console.log(tasks.loc("CachedToolReverified", toolLabel));
 }
 
@@ -729,14 +746,14 @@ async function reverifyUnmarkedCacheEntry(
  * gates on requireChecksum=true, under which the registry/mirror strategies
  * either verify or throw — they never return an unverified zip.
  */
-async function downloadVerifiedZipForReverify(downloadSource: string, version: string, binaryName: BinaryName = terraformToolName): Promise<string> {
+async function downloadVerifiedZipForReverify(downloadSource: string, version: string, binaryName: BinaryName = terraformToolName): Promise<DownloadedZip> {
     switch (downloadSource) {
         case "registry": {
             const { registryUrl, mirrorName } = readRegistryInputs();
-            return (await downloadZipFromRegistry(version, registryUrl, mirrorName, binaryName)).zipPath;
+            return downloadZipFromRegistry(version, registryUrl, mirrorName, binaryName);
         }
         case "mirror":
-            return (await downloadZipFromMirror(version, readMirrorBaseUrl(), binaryName)).zipPath;
+            return downloadZipFromMirror(version, readMirrorBaseUrl(), binaryName);
         default: // "hashicorp": the upstream release
             return binaryName === tofuToolName ? downloadZipFromOpenTofu(version) : downloadZipFromHashiCorp(version);
     }
@@ -800,20 +817,14 @@ async function downloadTofu(inputVersion: string): Promise<string> {
     const cacheHit = !!cachedToolPath;
 
     // Mirrors downloadTerraform: the cache-integrity marker is written only for an
-    // artifact this run actually verified. downloadZipFromOpenTofu verifies the zip's
-    // SHA256 unconditionally (cosign only gates the AUTHENTICITY of the SHA256SUMS
-    // itself), so reaching the line below means the artifact was verified — stated
-    // explicitly rather than left as an invariant a future edit could quietly break.
-    // The registry and mirror strategies report it themselves.
-    let verified = false;
+    // artifact this run actually verified, and records whether a signature covered it.
+    // Each download strategy reports both itself.
+    let download: DownloadedZip | undefined;
     if (!cachedToolPath) {
-        let zipPath: string;
         switch (downloadSource) {
             case "registry": {
                 const { registryUrl, mirrorName } = readRegistryInputs();
-                const result = await downloadZipFromRegistry(version, registryUrl, mirrorName, tofuToolName);
-                zipPath = result.zipPath;
-                verified = result.verified;
+                download = await downloadZipFromRegistry(version, registryUrl, mirrorName, tofuToolName);
                 // Strip any embedded basic-auth userinfo before persisting the source
                 // into a downstream-readable pipeline variable (#586).
                 tasks.setVariable('terraformDownloadedFrom', `registry:${redactUrlUserInfo(registryUrl)}`);
@@ -821,18 +832,15 @@ async function downloadTofu(inputVersion: string): Promise<string> {
             }
             case "mirror": {
                 const mirrorBaseUrl = readMirrorBaseUrl();
-                const result = await downloadZipFromMirror(version, mirrorBaseUrl, tofuToolName);
-                zipPath = result.zipPath;
-                verified = result.verified;
+                download = await downloadZipFromMirror(version, mirrorBaseUrl, tofuToolName);
                 tasks.setVariable('terraformDownloadedFrom', `mirror:${redactUrlUserInfo(mirrorBaseUrl)}`);
                 break;
             }
             default: // "hashicorp"
-                zipPath = await downloadZipFromOpenTofu(version);
-                verified = true;
+                download = await downloadZipFromOpenTofu(version);
                 tasks.setVariable('terraformDownloadedFrom', 'opentofu');
         }
-        const unzippedPath = await tools.extractZip(zipPath);
+        const unzippedPath = await tools.extractZip(download.zipPath);
         removeOtherFiles(unzippedPath, tofuToolName + getExecutableExtension());
         cachedToolPath = await tools.cacheDir(unzippedPath, tofuToolName, version);
     } else {
@@ -848,15 +856,17 @@ async function downloadTofu(inputVersion: string): Promise<string> {
         fs.chmodSync(tofuPath, "755");
     }
 
+    const requirement = cacheRequirement(downloadSource, tofuToolName);
     if (cacheHit) {
         // See the matching comment in downloadTerraform.
         const forceReverify = tasks.getBoolInput("forceOnlineReverification", false);
-        const markerVerified = await verifyCachedTool(cachedToolPath, tofuPath, `tofu ${version}`);
+        const markerVerified = await verifyCachedTool(cachedToolPath, tofuPath, `tofu ${version}`, requirement);
         if (!markerVerified || forceReverify) {
             await reverifyUnmarkedCacheEntry(
                 `tofu ${version}`,
                 cachedToolPath,
                 tofuPath,
+                requirement,
                 () => downloadVerifiedZipForReverify(downloadSource, version, tofuToolName),
                 (rootFolder) => findExecutable(rootFolder, tofuToolName),
                 markerVerified ? 'forced' : 'unmarked',
@@ -864,8 +874,8 @@ async function downloadTofu(inputVersion: string): Promise<string> {
         }
     } else {
         removeCacheIntegrityMarker(cachedToolPath);
-        if (verified) {
-            await writeCacheIntegrityMarker(cachedToolPath, tofuPath);
+        if (download?.verified) {
+            await writeCacheIntegrityMarker(cachedToolPath, tofuPath, { ...requirement, signed: download.signed });
         }
     }
 
@@ -896,7 +906,7 @@ async function resolveVersionFromOpenTofu(inputVersion: string): Promise<string>
     return data.tag_name.replace(/^v/, '');
 }
 
-async function downloadZipFromOpenTofu(version: string): Promise<string> {
+async function downloadZipFromOpenTofu(version: string): Promise<DownloadedZip> {
     const osPlatform = getPlatformString();
     const arch = getArchString();
     const zipFileName = `tofu_${version}_${osPlatform}_${arch}.zip`;
@@ -920,10 +930,11 @@ async function downloadZipFromOpenTofu(version: string): Promise<string> {
     const signatureUrl = `${sha256SumsUrl}.sig`;
     const certificateUrl = `${sha256SumsUrl}.pem`;
     // As on the hashicorp path: a failed cosign or checksum check discards the zip (#204).
+    let signed = false;
     await discardArtifactOnFailure(zipPath, async () => {
-        await verifyCosignSignature(sha256SumsContent, signatureUrl, certificateUrl, version, requireCosign, cosignSha256, cosignSource);
+        signed = await verifyCosignSignature(sha256SumsContent, signatureUrl, certificateUrl, version, requireCosign, cosignSha256, cosignSource);
         await verifySha256(zipPath, parseSha256(sha256SumsContent, zipFileName));
     }, discardLog);
 
-    return zipPath;
+    return { zipPath, verified: true, signed };
 }

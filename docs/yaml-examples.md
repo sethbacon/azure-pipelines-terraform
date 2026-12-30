@@ -204,7 +204,7 @@ The managed cosign is itself downloaded from github.com. An agent that cannot re
 
 ### Re-verify the tool cache on a shared agent
 
-A cached binary that carries no local integrity marker is re-downloaded and re-verified before use whenever `requireChecksum` is on. An unreachable source (network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the task. `requireOnlineReverification` turns that warning into a failure. `forceOnlineReverification` goes further: every cache hit is re-downloaded and compared byte for byte with the cached copy, even when its marker is valid, and an unreachable source always fails the task. Both default to `false`, which keeps offline and air-gapped cache reuse working.
+With `requireChecksum` on, a cached binary is re-downloaded and re-verified before use if its local integrity marker does not show the verification this job requires. That is a version cached by 1.23.1 or earlier, by a job that required less (for example `requireGpgSignature: false`), or from another source. An unreachable source (network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the task. `requireOnlineReverification` turns that warning into a failure. `forceOnlineReverification` goes further: every cache hit is re-downloaded and compared byte for byte with the cached copy, even when its marker is valid, and an unreachable source always fails the task. Both default to `false`, which keeps offline and air-gapped cache reuse working.
 
 ```yaml
 - task: PipelineTerraformInstaller@1
@@ -1983,9 +1983,11 @@ it.
 
 #### Re-verify a cached policy engine
 
-On a persistent self-hosted agent the tool cache outlives the job. A cached
-binary that carries no local integrity marker is re-downloaded and re-verified
-before use whenever `requireChecksum` is on. An unreachable source (network, DNS or
+On a persistent self-hosted agent the tool cache outlives the job. With
+`requireChecksum` on, a cached binary is re-downloaded and re-verified before use if
+its local integrity marker does not show the verification this job requires. That is
+a version cached by 1.23.1 or earlier, by a job that required less (for example
+`requireGpgSignature: false`), or from another source. An unreachable source (network, DNS or
 TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any other answer
 that cannot be used, such as a login page or HTTP 403 or 404, fails the task.
 `requireOnlineReverification` turns that warning into a failure.
@@ -2922,8 +2924,9 @@ it.
 
 ### Re-verify the tool cache on a shared agent
 
-A cached binary that carries no local integrity marker is re-downloaded and
-re-verified before use whenever `requireChecksum` is on. An unreachable source
+With `requireChecksum` on, a cached binary is re-downloaded and re-verified before
+use if its local integrity marker does not show the verification this job requires.
+That is a version cached by 1.23.1 or earlier, or from another source. An unreachable source
 (network, DNS or TLS failure, timeout, HTTP 5xx or 429) only produces a warning; any
 other answer that cannot be used, such as a login page or HTTP 403 or 404, fails the
 task. `requireOnlineReverification` turns that warning into a failure.
