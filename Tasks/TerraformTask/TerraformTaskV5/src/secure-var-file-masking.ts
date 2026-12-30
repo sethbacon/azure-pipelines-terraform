@@ -209,6 +209,32 @@ export function maskableSpellings(values: string[], sourceSpellings: string[]): 
     return spellings;
 }
 
+/** Registers the values with the secret masker and returns how many spellings it refused. */
+function registerSpellings(values: string[], sourceSpellings: string[]): number {
+    let failed = 0;
+    for (const spelling of maskableSpellings(values, sourceSpellings)) {
+        try {
+            EnvironmentVariableHelper.registerSecret(spelling);
+        } catch {
+            // One value must not stop the others, or the task.
+            failed++;
+        }
+    }
+    return failed;
+}
+
+/**
+ * Registers every string inside a value that terraform marked sensitive, line by line. An
+ * output can be a key of many lines, or an object with a password in it, and the agent
+ * masks only what was registered in the form in which it is printed.
+ */
+export function maskSensitiveValue(value: unknown): void {
+    const values: string[] = [];
+    collectJsonStrings(value, values);
+    const failed = registerSpellings(values, []);
+    if (failed > 0) tasks.warning(`${failed} part(s) of a sensitive output could not be registered with the build log secret masker and may appear unmasked.`);
+}
+
 /**
  * Registers every scalar string value declared in the downloaded secure var file
  * with the agent's secret masker.
@@ -241,15 +267,7 @@ export function maskSecureVarFileValues(filePath: string): void {
         tasks.warning('No values could be extracted from the secure variable file, so NOTHING from it has been registered with the build log secret masker. If this file does contain sensitive values, they will appear unmasked in the log if the tool echoes them. Check the file parses as the format its extension implies.');
         return;
     }
-    let failed = 0;
-    for (const spelling of maskableSpellings(values, sourceSpellings)) {
-        try {
-            EnvironmentVariableHelper.registerSecret(spelling);
-        } catch {
-            // One value must not stop the others, or the task.
-            failed++;
-        }
-    }
+    const failed = registerSpellings(values, sourceSpellings);
     if (failed > 0) tasks.warning(`${failed} value(s) from the secure variable file could not be registered with the build log secret masker and may appear unmasked.`);
     tasks.debug(`Registered ${values.length} secure variable file value(s) with the secret masker.`);
 }
