@@ -158,6 +158,17 @@ const FAMILIES = [
         ],
     },
     {
+        // The check of its CSS part against what a browser reads as comment, string and
+        // escape, so that both tasks run it on their own copy.
+        dirs: [
+            'Tasks/Markdown2Html/Markdown2HtmlV1/Tests',
+            'Tasks/PublishKbArticle/PublishKbArticleV1/Tests',
+        ],
+        modules: [
+            'CssTokenizerL0.ts',
+        ],
+    },
+    {
         // The allowlist HTML sanitizer itself (#820): before this, PublishKbArticle's
         // raw htmlFile input was only ever DENYLIST-validated (html-validate.ts) and
         // then published VERBATIM, so a bypass of that denylist reached ServiceNow's
