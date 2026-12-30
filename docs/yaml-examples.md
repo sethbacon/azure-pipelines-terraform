@@ -449,11 +449,12 @@ With a Workload Identity Federation service connection, the default is to export
 
 #### Letting Terraform's output run logging commands
 
-The task rewrites any line of Terraform's output that starts with `##vso[` to `##_vso[`, so the
-agent does not run it as a logging command: that output relays provider messages, provisioner
-output and values from configuration or remote state, none of which the pipeline controls. If a
+The agent treats `##vso[...]` in a task's output as a logging command. The task breaks every such
+marker in Terraform's output (shown as `##_vso[` or `# #vso[`), because that output relays provider
+messages, provisioner output and values from configuration or remote state, none of which the
+pipeline controls. If a
 pipeline relies on Terraform printing a logging command on purpose, for example a `local-exec`
-provisioner that echoes `##vso[task.setvariable ...]`, set `allowTerraformLoggingCommands` to stream
+provisioner that echoes `##vso[task.setvariable ...]`, set `allowTerraformLoggingCommands` to print
 the output unfiltered. The task warns on every run while it is set. Prefer passing the value as a
 Terraform output and reading the `output` command's `TF_OUT_<output name>` variable instead.
 

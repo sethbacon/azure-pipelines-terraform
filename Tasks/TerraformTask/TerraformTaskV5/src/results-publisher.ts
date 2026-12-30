@@ -6,6 +6,7 @@ import { serializeDigest } from './results/redact';
 import { scanSensitiveValues, SensitiveScan } from './results/sensitive-scan';
 import { buildApplyDigest, ApplyDigestOptions, parseNdjsonLines } from './results/apply-digest';
 import { scrubSecrets } from './results/secret-scrub';
+import { neutralizeLoggingCommands, terraformLoggingCommandsAllowed } from './logging-commands';
 import { PolicyEvent, buildPolicyCases, renderPolicyJUnit, summarizePolicyCases } from './policy-results';
 import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
 import tasks = require('azure-pipelines-task-lib/task');
@@ -165,10 +166,8 @@ export class ResultsPublisher {
      *
      * `@message` is least-trusted content (provider/module/remote-state
      * controlled) reaching a raw console.log sink, unlike tasks.* calls which
-     * route through azure-pipelines-task-lib's own newline-escaping. An
-     * embedded newline followed by a `##vso[`/`##[` marker could otherwise
-     * forge an ADO logging command, so each physical line is echoed
-     * separately (see #678) and neutralized via echoSafeConsoleLine().
+     * route through azure-pipelines-task-lib's own newline-escaping, so it
+     * goes through echoSafeConsoleLine() (see #678).
      */
     echoApplyMessageLine(line: string): void {
         // Shared tolerant NDJSON parse (#781): yields only object events, silently
@@ -183,22 +182,20 @@ export class ResultsPublisher {
 
     /**
      * Prints least-trusted, multi-line-capable text to the console one
-     * physical line at a time, neutralizing any leading `##` marker on each
-     * resulting line so it cannot be interpreted by the ADO agent as a
-     * `##vso[...]`/`##[...]` logging command (CWE-117). Splitting on
-     * newlines first (rather than filtering the whole string) preserves the
-     * message's own intentional line breaks for readability.
+     * physical line at a time, with every agent marker in it broken so the
+     * agent cannot take any part of it for a logging command (CWE-117). Text
+     * that Terraform prints is filtered this way whether ToolRunner streams it
+     * or the task prints it here, with the same opt-out; see
+     * logging-commands.ts.
      *
      * Splits on the full ECMAScript LineTerminatorSequence set (`\r\n`, `\n`,
-     * `\r`, and the Unicode line/paragraph separators U+2028/U+2029) -- a
-     * JSON string escape (`\u2028`) can carry one of the latter two through
-     * JSON.parse just like `\n`, and some consoles/terminals render them as a
-     * new line even though a plain `/\r?\n/` split would not treat them as a
-     * boundary, which would let a leading `##` past this check undetected.
+     * `\r`, and the Unicode line/paragraph separators U+2028/U+2029), because a
+     * JSON string escape can carry any of them through JSON.parse.
      */
     echoSafeConsoleLine(message: string): void {
-        for (const line of message.split(/\r\n|[\r\n\u2028\u2029]/)) {
-            console.log(line.replace(/^(\s*)##/, '$1# #'));
+        const text = terraformLoggingCommandsAllowed() ? message : neutralizeLoggingCommands(message);
+        for (const line of text.split(/\r\n|[\r\n\u2028\u2029]/)) {
+            console.log(line);
         }
     }
 
