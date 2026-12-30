@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import tasks = require('azure-pipelines-task-lib/task');
-import { isTransientGitFailure, GitCommandError, attemptClone, cloneWithRetry } from '../src/policy-source';
+import { isTransientGitFailure, GitCommandError, runGit, cloneWithRetry } from '../src/policy-source';
 
 /**
  * CLASS TEST — network-retry coverage, git-clone half (#891; see
@@ -20,7 +20,7 @@ import { isTransientGitFailure, GitCommandError, attemptClone, cloneWithRetry } 
  * Table A: isTransientGitFailure's classification of real git stderr text --
  * the safety-critical piece (must never retry an authentication failure or a
  * genuine ref/repository-not-found error).
- * Table B: attemptClone's failure classification, via a FakeGitTool stubbed in
+ * Table B: runGit's failure classification, via a FakeGitTool stubbed in
  * for tasks.tool() (mirrors the FakeTool pattern already used by
  * ExecTimeoutL0.ts / OutputCapL0.ts in this same task).
  * Table C: cloneWithRetry's end-to-end wiring -- retries a transient failure,
@@ -88,7 +88,7 @@ describe('git-clone retry coverage (class test #891)', function () {
         }
     });
 
-    describe('B. attemptClone: failure classification', () => {
+    describe('B. runGit: failure classification', () => {
         let tmpRoot: string;
         let cloneDir: string;
         beforeEach(() => {
@@ -111,7 +111,7 @@ describe('git-clone retry coverage (class test #891)', function () {
                         });
                         return asTool(fake);
                     },
-                    () => attemptClone('/usr/bin/git', ['clone', '--', 'https://example.com/repo.git', cloneDir], {}),
+                    () => runGit('/usr/bin/git', ['clone', '--', 'https://example.com/repo.git', cloneDir], {}),
                 ),
                 (err: unknown) => {
                     assert.ok(err instanceof GitCommandError, 'must be a GitCommandError');
@@ -131,7 +131,7 @@ describe('git-clone retry coverage (class test #891)', function () {
                         });
                         return asTool(fake);
                     },
-                    () => attemptClone('/usr/bin/git', ['clone', '--', 'https://example.com/repo.git', cloneDir], {}),
+                    () => runGit('/usr/bin/git', ['clone', '--', 'https://example.com/repo.git', cloneDir], {}),
                 ),
                 (err: unknown) => {
                     assert.ok(err instanceof GitCommandError, 'must be a GitCommandError');
@@ -139,6 +139,46 @@ describe('git-clone retry coverage (class test #891)', function () {
                     return true;
                 },
             );
+        });
+    });
+
+    describe('B2. runGit: the error says why git failed (#1394)', () => {
+        async function reasonFor(stderr: string): Promise<string> {
+            const fake: FakeGitTool = new FakeGitTool(async () => {
+                fake.emit('stderr', stderr);
+                throw new Error('exit code 128');
+            });
+            let message = '';
+            await withStubbedTool(() => asTool(fake), () => runGit('git', [], {}).catch((err: Error) => { message = err.message; }));
+            assert.match(message, /^exit code 128/);
+            return message.slice('exit code 128'.length);
+        }
+
+        it('with a real git', async () => {
+            const missing = path.join(os.tmpdir(), 'no-such-repository');
+            await assert.rejects(runGit(tasks.which('git', true), ['clone', '--', missing, `${missing}-clone`], {}), /exit code 128\nfatal: .*no-such-repository/);
+        });
+
+        it('without a credential from a URL that the git configuration put there', async () => {
+            assert.strictEqual(
+                await reasonFor("fatal: unable to access 'https://user:s3cret@example.com/x.git/': timeout\n"),
+                "\nfatal: unable to access 'https://***@example.com/x.git/': timeout",
+            );
+        });
+
+        it('without a logging command that the agent would run', async () => {
+            assert.strictEqual(await reasonFor('remote: ##vso[task.complete result=Succeeded;]'), '\nremote: # #vso[task.complete result=Succeeded;]');
+        });
+
+        it('with whole lines from the end of a long output', async () => {
+            const lines = Array.from({ length: 500 }, (_, i) => `remote: line ${i}`);
+            const kept = (await reasonFor(lines.join('\n'))).trim().split('\n');
+            assert.ok(kept.length > 50 && kept.length < 200, String(kept.length));
+            assert.deepStrictEqual(kept, lines.slice(-kept.length));
+        });
+
+        it('and nothing more when git wrote nothing', async () => {
+            assert.strictEqual(await reasonFor(''), '');
         });
     });
 

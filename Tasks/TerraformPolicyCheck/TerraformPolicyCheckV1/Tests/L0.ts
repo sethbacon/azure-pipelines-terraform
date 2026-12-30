@@ -132,6 +132,28 @@ describe('TerraformPolicyCheck Test Suite', function () {
     expectSuccess('SentinelSoftOverride');
     expectFailure('SentinelUnrecognizedExitFail');
 
+    for (const [policy, level] of [['unreadable', 'advisory'], ['unreadable', 'soft-mandatory'], ['undefined', 'advisory']]) {
+        it(`SentinelNoFailedPolicyNamed — ${policy} policy, ${level} with overrideSoftMandatory (#1394)`, async () => {
+            const tr = new ttm.MockTestRunner(path.join(__dirname, 'SentinelNoFailedPolicyNamed.js'));
+            Object.assign(process.env, { POLICY: policy, LEVEL: level });
+            try {
+                await tr.runAsync();
+            } finally {
+                delete process.env.POLICY;
+                delete process.env.LEVEL;
+            }
+            runValidations(() => {
+                if (policy === 'unreadable') {
+                    assert(tr.failed, 'the level cannot apply: no policy was evaluated');
+                    assert.match(tr.errorIssues.join(), /no policy was evaluated[^]*Error parsing policy: cost\.sentinel:1:15/);
+                } else {
+                    assert(tr.succeeded, 'an undefined result is a failed policy, which only warns here');
+                    assert.match(tr.warningIssues.join(), /Result value was 'undefined'/);
+                }
+            }, tr);
+        });
+    }
+
     it('SentinelLoggingCommandsBlocked — logging commands in engine output never reach the agent', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'SentinelLoggingCommandsBlocked.js'));
         await tr.runAsync();
@@ -316,12 +338,30 @@ describe('TerraformPolicyCheck Test Suite', function () {
         }, tr);
     });
 
+    it('SubdirSymlinkReject — a subdir that is a link out of the clone is rejected (#1394)', async () => {
+        const tr = new ttm.MockTestRunner(path.join(__dirname, 'SubdirSymlinkReject.js'));
+        await tr.runAsync();
+        runValidations(() => {
+            assert(tr.failed, 'task should have failed');
+            assert.match(tr.errorIssues.join() + tr.stdout, /loc_mock_PolicySubdirOutsideRepo/);
+        }, tr);
+    });
+
+    it('GitCheckoutFailure — the error says why git could not check out the commit (#1394)', async () => {
+        const tr = new ttm.MockTestRunner(path.join(__dirname, 'GitCheckoutFailure.js'));
+        await tr.runAsync();
+        runValidations(() => {
+            assert(tr.failed, 'task should have failed');
+            assert.match(tr.errorIssues.join(), /128\nfatal: unable to read tree/);
+        }, tr);
+    });
+
     it('GitCloneFailure — a non-zero git clone surfaces as a task failure', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'GitCloneFailure.js'));
         await tr.runAsync();
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert.match(tr.errorIssues.join(), /fatal: could not read from remote repository/);
             // The clone dir must be registered for cleanup as soon as its path is
             // computed, before the clone that can throw -- not only after a
             // successful clone -- so a failed clone doesn't leak the temp dir

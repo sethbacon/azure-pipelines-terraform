@@ -427,6 +427,19 @@ variables:
 Add the `PipelinePolicyAgentInstaller@1` task before `PipelineTerraformPolicyCheck@1`,
 or set the check task's `policyAgentPath` to the binary explicitly.
 
+### Sentinel: "no policy was evaluated"
+
+Sentinel could not parse or load one of the policies, and then evaluates none of
+them. The task fails at every enforcement level. The message quotes Sentinel's own
+error with the file and line. `sentinel fmt -check` and `mode: test` in the
+pipeline of the policy repository find such an error earlier.
+
+### Policy repository: "The process '…git' failed with exit code 128"
+
+Git's own error follows the exit code. `Authentication failed` or a 403/404 means that
+`policyRepoToken` is missing, expired or cannot read the repository; `Remote branch …
+not found` means that `policyRepoRef` is not a branch or tag there.
+
 ### Terraform Policy: "mandatory policy check(s) failed"
 
 A `mandatory` or `mandatory_overridable` policy failed. Terraform prints

@@ -14,8 +14,8 @@ import { withFreshSentinelCache } from './sentinel-cache';
  *
  * By default a `sentinel.hcl` config is generated that wires the plan JSON in as
  * a static import and lists every `*.sentinel` policy at the chosen enforcement
- * level. `sentinel apply` then runs all policies. Exit codes (0 pass, 1 fail,
- * 2 undefined, 3 runtime error, 9 other) drive the outcome; the standalone CLI
+ * level. `sentinel apply` then runs all policies. Exit codes (0 pass, 1 fail or
+ * unreadable policy, 2 undefined, 3 runtime error, 9 other) drive the outcome; the standalone CLI
  * does not gate on enforcement_level, so this task applies the level itself:
  *   - advisory       → failures warn but do not fail the task
  *   - soft-mandatory → failures fail the task unless overrideSoftMandatory
@@ -83,6 +83,11 @@ export async function runSentinel(
 
     const policyFailed = code === 1 || code === 2;
     const cases = parseCases(stdout, level);
+    // Sentinel 0.41.1 also exits 1, not 3, when it cannot parse or load a policy. It then
+    // evaluates none of them, so there is nothing an enforcement level could apply to.
+    if (code === 1 && cases.every(c => c.passed)) {
+        throw new Error(`Sentinel failed without naming a failed policy, so no policy was evaluated. Output:\n${stdout.slice(0, 2000)}`);
+    }
 
     const override = tasks.getBoolInput('overrideSoftMandatory', false);
     const { passed, violations } = applyEnforcement(policyFailed, level, override, cases, stdout, byoConfig !== undefined);
