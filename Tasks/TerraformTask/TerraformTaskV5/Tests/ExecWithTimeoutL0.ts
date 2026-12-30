@@ -30,8 +30,9 @@ class TestHandler extends BaseTerraformCommandHandler {
         options: IExecOptions,
         explicitTimeoutMs?: number,
         explicitTimeoutMessage?: string,
+        graceMs?: number,
     ): Promise<number> {
-        return this.commandExecutor.execWithTimeout(tool, options, explicitTimeoutMs, explicitTimeoutMessage);
+        return this.commandExecutor.execWithTimeout(tool, options, explicitTimeoutMs, explicitTimeoutMessage, graceMs);
     }
     public commandTimeoutMinutes(): number | undefined {
         return this.commandExecutor.getCommandTimeoutMinutes();
@@ -47,14 +48,20 @@ class FakeTool extends EventEmitter {
         // its own, so only the deadline's kill+reject can end the race.
         private readonly exitCode?: number,
         private readonly resolveAfterMs = 0,
+        /** The exit code after an interrupt; undefined models a command that ignores it. */
+        private readonly exitCodeOnInterrupt?: number,
     ) { super(); }
+    public readonly signals: Array<string | number | undefined> = [];
+    private end: (code: number) => void = () => { /* not running */ };
     killChildProcess(signal?: string | number): void {
         this.killed = true;
         this.killSignal = signal;
+        this.signals.push(signal);
+        if (signal === 'SIGINT' && this.exitCodeOnInterrupt !== undefined) this.end(this.exitCodeOnInterrupt);
     }
     execAsync(_options: IExecOptions): Promise<number> {
         if (this.exitCode === undefined) {
-            return new Promise<number>(() => { /* never settles -- models a hang */ });
+            return new Promise<number>(resolve => { this.end = resolve; });
         }
         const code = this.exitCode;
         return new Promise<number>(resolve => setTimeout(() => resolve(code), this.resolveAfterMs));
@@ -123,11 +130,19 @@ describe('execWithTimeout — explicit timeoutMs mechanism (shared by az login/a
     it('kills the child and rejects with the supplied message when a hung command exceeds an explicit timeoutMs', async () => {
         const fake = new FakeTool(); // never resolves -- models a genuine hang
         await assert.rejects(
-            () => new TestHandler().execTimeout(asTool(fake), {} as IExecOptions, 20, 'aux call timed out'),
-            /aux call timed out/,
+            () => new TestHandler().execTimeout(asTool(fake), {} as IExecOptions, 20, 'aux call timed out', 20),
+            { message: 'aux call timed out' },
         );
-        assert.strictEqual(fake.killed, true, 'the hung child must be killed');
-        assert.strictEqual(fake.killSignal, 'SIGKILL');
+        assert.deepStrictEqual(fake.signals, ['SIGINT', 'SIGKILL'], 'an interrupt first, then the kill');
+    });
+
+    it('never kills a command that ends after the interrupt (#1395)', async () => {
+        const fake = new FakeTool(undefined, 0, 1);
+        await assert.rejects(
+            () => new TestHandler().execTimeout(asTool(fake), {} as IExecOptions, 20, 'timed out'),
+            { message: 'timed out' },
+        );
+        assert.deepStrictEqual(fake.signals, process.platform === 'win32' ? ['SIGINT', 'SIGKILL'] : ['SIGINT']);
     });
 
     it('does not conflate a non-zero exit code with a timeout when using an explicit timeoutMs', async () => {
@@ -192,6 +207,42 @@ describe('execWithTimeout -- a cancelled step reaches the running command (#1390
             await ended;
             assert.strictEqual(await result, 1);
             assert.strictEqual(interruptRunningCommands(), undefined);
+        });
+    }
+
+    it('gets no second interrupt at its deadline, because terraform would then exit without saving the state (#1395)', async () => {
+        const { CommandExecutor } = require('../src/command-executor');
+        const { interruptRunningCommands } = require('../src/cancellation');
+        const fake = new FakeTool();
+        const result = new CommandExecutor().execWithTimeout(asTool(fake), {} as IExecOptions, 20, 'timed out', 20);
+        interruptRunningCommands();
+        await assert.rejects(result, /timed out/);
+        assert.deepStrictEqual(fake.signals, ['SIGINT', 'SIGKILL']);
+    });
+});
+
+describe('execWithTimeout -- what a timeout of terraform says about the state (#1395)', function () {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- monkeypatch the shared task-lib module
+    const t = tasks as any;
+    const original = { getInput: t.getInput, loc: t.loc };
+    afterEach(() => { Object.assign(t, original); });
+
+    for (const [name, exitCodeOnInterrupt, message] of [
+        ['killed: the state can be locked', undefined, 'TerraformCommandTimedOut TerraformKilled'],
+        ['stopped by itself: nothing to check', 1, 'TerraformCommandTimedOut'],
+    ] as const) {
+        it(name, async function () {
+            if (process.platform === 'win32' && exitCodeOnInterrupt !== undefined) this.skip();
+            t.getInput = (input: string) => (input === 'commandTimeoutMinutes' ? '1' : undefined);
+            t.loc = (key: string) => key;
+            const setTimeoutOriginal = global.setTimeout;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- one minute passes at once
+            (global as any).setTimeout = (callback: () => void) => setTimeoutOriginal(callback, 5);
+            try {
+                await assert.rejects(new TestHandler().execTimeout(asTool(new FakeTool(undefined, 0, exitCodeOnInterrupt)), {} as IExecOptions), { message });
+            } finally {
+                global.setTimeout = setTimeoutOriginal;
+            }
         });
     }
 });

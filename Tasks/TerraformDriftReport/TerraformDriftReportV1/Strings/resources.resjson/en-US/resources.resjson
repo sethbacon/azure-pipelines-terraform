@@ -12,6 +12,8 @@
   "loc.messages.RejectUnauthorizedPublicHostRejected": "Refusing to disable TLS certificate validation (rejectUnauthorized) against '%s', which is not, and does not resolve to, a private/link-local address. Disabling TLS verification is only appropriate for an internal callback endpoint fronted by a CA the agent does not trust -- there is no legitimate reason to disable it against a public endpoint. The host is lowercased with a trailing dot stripped before the check, so a rooted FQDN is not a way around it.",
   "loc.messages.DriftCallbackFailed": "Drift callback failed (HTTP %s): %s",
   "loc.messages.DriftCallbackNonFatal": "Drift callback failed (HTTP %s): %s. Continuing because failOnCallbackError is disabled.",
+  "loc.messages.DriftCallbackNoAnswer": "Drift callback failed without an answer: %s",
+  "loc.messages.DriftCallbackNoAnswerNonFatal": "Drift callback failed without an answer: %s. Continuing because failOnCallbackError is disabled.",
   "loc.messages.DriftPostedToTsm": "Drift result posted to TSM (HTTP %s).",
   "loc.messages.CallbackUrlAndTokenRequired": "Both callbackUrl and callbackToken are required to POST results; skipping callback.",
   "loc.messages.DriftDetectedFailed": "Drift detected: %s changed resource(s).",

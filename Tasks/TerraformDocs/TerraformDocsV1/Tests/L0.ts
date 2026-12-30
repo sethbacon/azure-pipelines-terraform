@@ -55,15 +55,22 @@ describe('TerraformDocs Test Suite', function () {
   }
 
   // --- Success cases ---
-  it('GenerateMarkdownSuccess writes the output file and sets generatedFilePath', async () => {
+  // terraform-docs 0.24.0 writes to an absolute path as it is.
+  const absolute = path.resolve('docs-out', 'net.md');
+  for (const [outputFile, generated] of [['README.md', path.join('modules/net', 'README.md')], [absolute, absolute]]) it(`GenerateMarkdownSuccess writes ${outputFile} and sets generatedFilePath`, async () => {
     const tp = path.join(__dirname, 'GenerateMarkdownSuccess.js');
     const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
-    await tr.runAsync();
+    process.env.OUTPUT_FILE = outputFile;
+    try {
+      await tr.runAsync();
+    } finally {
+      delete process.env.OUTPUT_FILE;
+    }
     runValidations(() => {
       assert(tr.succeeded, 'task should have succeeded');
       assert(tr.errorIssues.length === 0, 'should have no errors. errors: ' + tr.errorIssues);
       assert(
-        tr.stdout.includes('##vso[task.setvariable variable=generatedFilePath'),
+        tr.stdout.includes(`##vso[task.setvariable variable=generatedFilePath;isOutput=true;issecret=false;]${generated}\n`),
         'should set the generatedFilePath output variable'
       );
     }, tr);

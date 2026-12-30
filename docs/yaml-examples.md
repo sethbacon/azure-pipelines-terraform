@@ -426,7 +426,7 @@ With a Workload Identity Federation service connection, the default is to export
 
 #### Plan with targets, a forced replacement and limits
 
-`targetResources` takes one address per line, each passed as `-target=<address>`. `replaceAddress` is passed as `-replace=<address>` (Terraform 1.0 or later) and `parallelism` as `-parallelism=<n>`. `commandTimeoutMinutes` ends the Terraform process when it runs longer than that many minutes and fails the step; the default `0` sets no limit, and the limit applies to every command the task runs.
+`targetResources` takes one address per line, each passed as `-target=<address>`. `replaceAddress` is passed as `-replace=<address>` (Terraform 1.0 or later) and `parallelism` as `-parallelism=<n>`. `commandTimeoutMinutes` ends the Terraform process when it runs longer than that many minutes and fails the step; the default `0` sets no limit, and the limit applies to every command the task runs. Terraform is interrupted first and has two minutes to save the state and release the lock; then, or at once on a Windows agent, it is killed, and the [state can stay locked](troubleshooting.md#error-acquiring-the-state-lock).
 
 `targetResources` and `parallelism` also apply to `apply`, `destroy` and `refresh`, and `replaceAddress` also to `apply`. When an `apply` step applies a saved plan, set `targetResources` and `replaceAddress` on the plan step instead: Terraform rejects planning options together with a saved plan.
 
@@ -2433,7 +2433,7 @@ is also the exact callback body). Reference them by the task `name`, e.g.
     callbackUrl: 'https://tsm.example.com/api/v1/drift/ingest'
     callbackToken: '$(tsm-callback-token)'     # per-run one-shot secret; sent as X-TSM-Callback-Token
     rejectUnauthorized: true                   # default; set false only for an untrusted private-CA endpoint
-    failOnCallbackError: false                 # default true; false warns instead of failing on a non-2xx response
+    failOnCallbackError: false                 # default true; false warns instead of failing when the callback fails
 ```
 
 The result is POSTed **only when both `callbackUrl` and `callbackToken` are
@@ -2450,11 +2450,11 @@ URL that does not parse, or one carrying `user:password@` credentials — the ta
 fails rather than sending the token to an unverified peer.
 
 `failOnCallbackError` (default `true`) fails the task when the callback endpoint
-answers outside the 2xx range; `false` logs a warning and lets the build
-continue, which suits a report that is only advisory. A request that gets no
-answer at all (connection refused or reset, a TLS failure, a timeout) is retried
-up to three times and then still fails the task. A received response is never
-retried, because the callback token is one-shot.
+answers outside the 2xx range or does not answer; `false` logs a warning and lets
+the build continue, which suits a report that is only advisory. When the host name
+is not found or no connection can be made, the task tries up to three more times.
+It never repeats a request that it has sent, because the callback token is
+one-shot: if only the answer got lost, State Manager can have recorded the result.
 
 ### Emit a SARIF report
 
@@ -3022,8 +3022,8 @@ markers yourself before the first run:
   displayName: 'Show the generated file'
 ```
 
-`generatedFilePath` is the module path joined with `outputFile`. The task sets it
-only when `outputFile` is set.
+`generatedFilePath` is the module path joined with `outputFile`, or `outputFile`
+itself when it is an absolute path. The task sets it only when `outputFile` is set.
 
 ### Replace a whole file
 

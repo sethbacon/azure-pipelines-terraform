@@ -9,8 +9,9 @@ import {
     hasPositionalCommandArg,
     extractOutFlagPath,
     commandOptionsContainsJsonFlag,
+    assertNotAnOption,
 } from './argument-builder';
-import { CommandExecutor } from './command-executor';
+import { CommandExecutor, OutputTooLargeError } from './command-executor';
 import { ResultsPublisher } from './results-publisher';
 import { POLICY_RESULT_COMMANDS, PolicyEnforcement, preparePolicyEnforcement } from './policy-enforcement';
 import { buildPlanDigest } from './results/plan-digest';
@@ -1094,13 +1095,20 @@ export abstract class BaseTerraformCommandHandler {
             });
         }
 
-        const commandOutput = await this.commandExecutor.execWithStdoutCapture(terraformTool, {
-            cwd: applyCommand.workingDirectory,
-            silent: true,
-            ignoreReturnCode: true,
-        }, undefined, line => this.resultsPublisher.echoApplyMessageLine(line));
-
-        await this.resultsPublisher.publishApplySummaryAttachment(commandOutput.stdout, applyCommand.workingDirectory, publishApplyResults);
+        let commandOutput: { code: number; stdout: string; stderr: string };
+        try {
+            commandOutput = await this.commandExecutor.execWithStdoutCapture(terraformTool, {
+                cwd: applyCommand.workingDirectory,
+                silent: true,
+                ignoreReturnCode: true,
+            }, undefined, line => this.resultsPublisher.echoApplyMessageLine(line));
+            await this.resultsPublisher.publishApplySummaryAttachment(commandOutput.stdout, applyCommand.workingDirectory, publishApplyResults);
+        } catch (error) {
+            if (!(error instanceof OutputTooLargeError)) throw error;
+            // The apply has ended, and its own exit code decides, not its summary.
+            tasks.warning(`No summary of this apply is published: ${error.message}`);
+            commandOutput = { code: error.code, stdout: '', stderr: error.stderr };
+        }
 
         // Preserve exit-code semantics exactly: apply still fails the task on a
         // non-zero exit, same as the non-structured path's native execAsync
@@ -1332,6 +1340,7 @@ export abstract class BaseTerraformCommandHandler {
     public async workspace(): Promise<number> {
         const subCommand = tasks.getInput("workspaceSubCommand", true)!;
         const workspaceName = tasks.getInput("workspaceName", false);
+        if (workspaceName) assertNotAnOption('workspaceName', workspaceName);
         const commandOptions = this.getCommandOptions();
 
         // workspaceName is a single structured value (a workspace name), not
@@ -1358,6 +1367,7 @@ export abstract class BaseTerraformCommandHandler {
     public async state(): Promise<number> {
         const subCommand = tasks.getInput("stateSubCommand", true)!;
         const stateAddress = tasks.getInput("stateAddress", false);
+        if (stateAddress) assertNotAnOption('stateAddress', stateAddress);
         const commandOptions = this.getCommandOptions();
 
         if (subCommand === 'push') {
@@ -1535,7 +1545,9 @@ export abstract class BaseTerraformCommandHandler {
     }
 
     public async import(): Promise<number> {
+        // Terraform reads no options after the address, so the ID needs no check.
         const resourceAddress = tasks.getInput("importAddress", true)!;
+        assertNotAnOption('importAddress', resourceAddress);
         const resourceId = tasks.getInput("importId", true)!;
 
         const importCommand = this.createAuthCommand("import");
@@ -1561,6 +1573,7 @@ export abstract class BaseTerraformCommandHandler {
 
     public async forceUnlock(): Promise<number> {
         const lockId = tasks.getInput("lockId", true)!;
+        assertNotAnOption('lockId', lockId);
         const commandOptions = this.getCommandOptions();
 
         tasks.warning("terraform force-unlock removes the lock on the state for the current configuration. This will allow other users or automation to acquire the lock and potentially modify the state.");
