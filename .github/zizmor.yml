@@ -22,4 +22,4 @@ rules:
     ignore:
       # softprops/action-gh-release is used deliberately for its multi-file
       # glob upload + release-notes generation; `gh release` is not equivalent.
-      - release.yml:542:15
+      - release.yml:553:15
