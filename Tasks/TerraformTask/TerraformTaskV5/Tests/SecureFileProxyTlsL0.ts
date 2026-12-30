@@ -102,13 +102,14 @@ describe('Secure file download behind a proxy (#1377)', function () {
     };
 
     it("downloads the file when the agent's own certificate authority signed the certificate", async () => {
-        const ca = path.join(os.tmpdir(), `tf-securefile-ca-${process.pid}.pem`);
+        const caDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-securefile-ca-'));
+        const ca = path.join(caDir, 'ca.pem');
         fs.writeFileSync(ca, TLS_CERT);
         try {
             Object.assign(g, { _vsts_task_lib_cert: true, _vsts_task_lib_cert_ca: ca });
             await downloads();
         } finally {
-            fs.rmSync(ca, { force: true });
+            fs.rmSync(caDir, { recursive: true, force: true });
         }
     });
 
