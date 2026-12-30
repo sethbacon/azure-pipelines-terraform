@@ -15,6 +15,20 @@ export interface ISecureFileLoader {
 export const DEFAULT_SECURE_FILE_DOWNLOAD_TIMEOUT_MS = 120_000;
 
 /**
+ * Behind a proxy the vendored helper connects with `ignoreSslError: true`, so anybody on
+ * the way could read the job's access token and the secure file, or replace the file.
+ * Builds the same connection again without that. WebApi itself still turns verification
+ * off for an agent that was configured with `--sslskipcertvalidation`, and trusts the
+ * certificate authority of one configured with `--sslcacert`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped securefiles-common helper
+function withCertificateVerification(helpers: any): any {
+    const { serverUrl, authHandler, options, constructor: WebApi } = helpers.serverConnection;
+    helpers.serverConnection = new WebApi(serverUrl, authHandler, { ...options, ignoreSslError: false });
+    return helpers;
+}
+
+/**
  * Downloads a secure file from the ADO Secure Files library and returns its temp path.
  * Wraps azure-pipelines-tasks-securefiles-common for mockability.
  */
@@ -31,7 +45,7 @@ export class SecureFileLoader implements ISecureFileLoader {
             return;
         }
         const { SecureFileHelpers } = require('azure-pipelines-tasks-securefiles-common/securefiles-common');
-        this.helpers = new SecureFileHelpers();
+        this.helpers = withCertificateVerification(new SecureFileHelpers());
     }
 
     public async downloadSecureFile(secureFileId: string): Promise<string> {

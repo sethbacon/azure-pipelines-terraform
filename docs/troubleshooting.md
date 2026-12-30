@@ -96,6 +96,21 @@ Terraform, set `allowTerraformLoggingCommands: true` on `PipelineTerraformTask@5
 prints Terraform's output unfiltered and warns on every run. The other tasks have no
 such option.
 
+### The secure var file download verifies certificates behind a proxy too
+
+**Symptom:** On a self-hosted agent with a proxy, a step with `secureVarsFile` fails with
+`self-signed certificate in certificate chain` or `unable to get local issuer certificate`.
+
+**Cause:** On an agent with a proxy, the download from Azure DevOps used to accept any certificate,
+so anybody between the agent and Azure DevOps could have read the job's access token and the file. It
+is now verified as on every other agent. A proxy that inspects TLS traffic presents certificates of
+its own authority, which the agent has to trust.
+
+**Fix:** Set the environment variable `NODE_EXTRA_CA_CERTS` to the path of the authority's
+certificate (PEM) for the agent process, for example in the agent's `.env` file, and restart the
+agent. An agent that was configured with `--sslcacert` or `--sslskipcertvalidation` keeps that
+setting.
+
 ---
 
 ### Installers verify each cached version again once
@@ -190,6 +205,15 @@ outlive it.
 ### "Error acquiring the state lock"
 
 **Cause:** Another Terraform process holds the state lock. This often happens when a previous pipeline run was cancelled or failed without releasing the lock.
+
+When a run is cancelled, `PipelineTerraformTask@5` interrupts Terraform, as Ctrl+C does, and waits until it has saved the state and released the lock. The agent allows 7.5 seconds for this by default; after that the task deletes the credential files, and the agent ends all processes. If a run can need longer, for example because a provider has to finish a request first, raise the pipeline variable `PROCESS_SIGINT_TIMEOUT`, and `cancelTimeoutInMinutes` of the job if it is not more than that:
+
+```yaml
+variables:
+  PROCESS_SIGINT_TIMEOUT: 120000 # milliseconds
+```
+
+The task itself waits for four minutes at most.
 
 **Fix:**
 
