@@ -37,8 +37,9 @@ function checkTask(taskDir) {
         byName.set(name, file);
     }
 
-    const scripts = Object.values(JSON.parse(fs.readFileSync(path.join(taskDir, 'package.json'), 'utf8')).scripts || {}).join('\n');
-    const suites = files.filter((f) => new RegExp(`(^|\\s)Tests/${f.replace(/\./g, '\\.')}(\\s|$)`, 'm').test(scripts));
+    const { scripts = {} } = JSON.parse(fs.readFileSync(path.join(taskDir, 'package.json'), 'utf8'));
+    const words = new Set(Object.values(scripts).join(' ').split(/\s+/));
+    const suites = files.filter((f) => words.has(`Tests/${f}`));
     if (suites.length === 0) {
         problems.push('no script in package.json names a suite under Tests/.');
         return { files, problems };
