@@ -5,9 +5,10 @@ import { BaseTerraformCommandHandler } from './base-terraform-command-handler';
 import { EnvironmentVariableHelper, readUrlInput, readSecretInput } from '@4cloudguru/pipeline-task-ado';
 import { generateIdToken } from '@4cloudguru/pipeline-task-ado';
 import { exchangeOidcForUpst, validateIdentityDomainUrl } from '@4cloudguru/pipeline-task-ado';
-import { writeSecretFile, tightenFilePermissions } from '@4cloudguru/pipeline-task-ado';
+import { writeRenewedSecretFile, writeSecretFile, tightenFilePermissions } from '@4cloudguru/pipeline-task-ado';
 import { assertPlainUrlBase, normalizePem } from '@4cloudguru/pipeline-task-core';
 import { resolveWifTempDir } from './temp-dir';
+import { withPresentAddress } from './token-refresh';
 import {
     FINGERPRINT_PATTERN,
     neutralizeEnvironmentVariables,
@@ -445,9 +446,7 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
         if (scheme === "WorkloadIdentityFederation") {
             // Validated before anything is minted (#1029), as in handleProviderWIF.
             const wif = identity === 'backend' ? this.readBackendWifInputs() : this.readProviderWifInputs();
-            const oidcToken = await generateIdToken(serviceName);
-            EnvironmentVariableHelper.registerSecret(oidcToken);
-            const session = await this.exchangeWifSession(oidcToken, wif);
+            const session = await this.exchangeWifSession(withPresentAddress(() => generateIdToken(serviceName)), wif);
             const { home } = this.writeProfile('oci-backend-home', sessionConfig(session));
 
             neutralizeEnvironmentVariables(OCI_BACKEND_CREDENTIAL_ENV, "OCI Object Storage backend (Workload Identity Federation)");
@@ -579,13 +578,11 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
             // service connection id.
             throw new Error("An OCI service connection is required for Workload Identity Federation. Set environmentServiceNameOCI.");
         }
+        const { serviceProviderName } = command;
         const wif = this.readProviderWifInputs();
 
         // 1. Get OIDC JWT from Azure DevOps
-        const oidcToken = await generateIdToken(command.serviceProviderName);
-        EnvironmentVariableHelper.registerSecret(oidcToken);
-
-        const session = await this.exchangeWifSession(oidcToken, wif);
+        const session = await this.exchangeWifSession(withPresentAddress(() => generateIdToken(serviceProviderName)), wif);
 
         const { home, configPath } = this.writeProfile('oci-provider-home', sessionConfig(session));
 
@@ -657,7 +654,7 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
      * where they put the resulting profile. Writes the ephemeral key and the
      * UPST to tracked temp files; the caller writes the profile naming them.
      */
-    private async exchangeWifSession(oidcToken: string, wif: OciWifInputs): Promise<OciWifSession> {
+    private async exchangeWifSession(requestIdToken: () => Promise<string>, wif: OciWifInputs): Promise<OciWifSession> {
         // 2. Generate ephemeral RSA-2048 key pair
         const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
             modulusLength: 2048,
@@ -675,17 +672,13 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
             }
         }
 
-        // 3. Exchange OIDC JWT for OCI UPST
-        const upst = await exchangeOidcForUpst(oidcToken, wif.identityDomainUrl, wif.clientId, publicKey);
-        EnvironmentVariableHelper.registerSecret(upst);
-
-        // 4. Compute fingerprint of ephemeral public key
+        // 3. Compute fingerprint of ephemeral public key
         const keyObject = crypto.createPublicKey(publicKey);
         const der = keyObject.export({ type: 'spki', format: 'der' });
         const md5 = crypto.createHash('md5').update(der).digest('hex');
         const fingerprint = md5.match(/.{2}/g)!.join(':');
 
-        // 5. Write the ephemeral private key and the UPST to temp files
+        // 4. Write the ephemeral private key to a temp file
         const tempDir = resolveWifTempDir();
         const sessionId = uuidV4();
 
@@ -693,8 +686,15 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
         writeSecretFile(privateKeyPath, privateKey);
         this.trackTempFile(privateKeyPath);
 
+        // 5. Exchange OIDC JWT for OCI UPST, now and again for as long as the command runs:
+        // the provider and the backend read the file for every request, and a long apply
+        // outlasts the first UPST (#1392). A new one for the same key pair fits the profile.
         const upstPath = path.join(tempDir, `oci-wif-upst-${sessionId}`);
-        writeSecretFile(upstPath, upst);
+        await writeRenewedSecretFile(upstPath, async () => {
+            const oidcToken = await requestIdToken();
+            EnvironmentVariableHelper.registerSecret(oidcToken);
+            return exchangeOidcForUpst(oidcToken, wif.identityDomainUrl, wif.clientId, publicKey);
+        });
         this.trackTempFile(upstPath);
 
         return { tenancyOcid: wif.tenancyOcid, region: wif.region, privateKeyPath, upstPath, fingerprint };

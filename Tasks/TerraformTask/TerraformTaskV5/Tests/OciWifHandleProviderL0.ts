@@ -217,11 +217,9 @@ describe('handleProviderWIF -- OCI WIF config content, fingerprint, secret maski
     });
 
     it('leaves already-written secret files cleaned up when a later writeSecretFile call fails (cleanup ordering)', async () => {
-        let writeCalls = 0;
         st.writeSecretFile = (filePath: string, content: string) => {
-            writeCalls++;
-            if (writeCalls === 3) {
-                throw new Error('simulated disk failure on the third write');
+            if (path.basename(filePath) === 'config') {
+                throw new Error('simulated disk failure on the profile');
             }
             return orig.writeSecretFile(filePath, content);
         };
@@ -235,7 +233,7 @@ describe('handleProviderWIF -- OCI WIF config content, fingerprint, secret maski
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tempFiles: readonly string[] = (handler as any).tempFileManager.tracked;
-        assert.strictEqual(tempFiles.length, 2, 'the private key and UPST were tracked before the third call threw');
+        assert.strictEqual(tempFiles.length, 2, 'the private key and UPST were tracked before the write of the profile threw');
         for (const f of tempFiles) {
             assert.ok(fs.existsSync(f), `file written before the failure must still exist prior to cleanup: ${f}`);
         }

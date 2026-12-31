@@ -98,14 +98,14 @@ const SITE_ROWS: SiteRow[] = [
     // WIF_CALL_ROWS entry above, which drives generateIdToken() through a
     // stubbed transport and inspects the RequestInit the package actually built.
     {
-        file: 'Tasks/TerraformTask/TerraformTaskV5/src/token-refresh.ts',
-        fn: 'writeTokenFile', sink: 'generateIdToken', verdict: 'PROXIED-BY-PACKAGE',
-        why: 'the first token of the AWS and GCP WIF flows; the proxy decision lives in pipeline-task-ado, so the site is held to a version floor instead',
+        file: 'Tasks/TerraformTask/TerraformTaskV5/src/aws-terraform-command-handler.ts',
+        fn: 'applyWifEnvironment', sink: 'generateIdToken', verdict: 'PROXIED-BY-PACKAGE',
+        why: 'every token of the AWS WIF flow (#1392); the proxy decision lives in pipeline-task-ado, so the site is held to a version floor instead',
     },
     {
-        file: 'Tasks/TerraformTask/TerraformTaskV5/src/token-refresh.ts',
-        fn: 'requestToken', sink: 'generateIdToken', verdict: 'PROXIED-BY-PACKAGE',
-        why: 'every later token of the same flows (#1392); same package-owned transport',
+        file: 'Tasks/TerraformTask/TerraformTaskV5/src/gcp-terraform-command-handler.ts',
+        fn: 'writeWifCredentials', sink: 'generateIdToken', verdict: 'PROXIED-BY-PACKAGE',
+        why: 'every token of the GCP WIF flow (#1392); same package-owned transport',
     },
     {
         file: 'Tasks/TerraformTask/TerraformTaskV5/src/azure-terraform-command-handler.ts',
