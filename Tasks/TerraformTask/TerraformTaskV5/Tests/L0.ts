@@ -131,6 +131,10 @@ import './SecureVarFileGrammarL0';
 import './SubcommandArgumentsL0';
 // What a step leaves behind: attachments, the pulled state, saved plan files.
 import './SecretValuesInOutputL0';
+import './TokenRefreshL0';
+import './AwsBackendRegionL0';
+import './SensitiveOutputMaskingL0';
+import './GenericBackendCredentialL0';
 import './OptionLikeInputsL0';
 
 describe('Terraform Test Suite', function () {
