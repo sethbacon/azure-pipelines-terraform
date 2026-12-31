@@ -156,7 +156,7 @@ describe('git-clone retry coverage (class test #891)', function () {
 
         it('with a real git', async () => {
             const missing = path.join(os.tmpdir(), 'no-such-repository');
-            await assert.rejects(runGit(tasks.which('git', true), ['clone', '--', missing, `${missing}-clone`], {}), /exit code 128\nfatal: .*no-such-repository/);
+            await assert.rejects(runGit(tasks.which('git', true), ['clone', '--', missing, `${missing}-clone`], {}), /exit code 128\n(?:Cloning into .*\n)?fatal: .*no-such-repository/);
         });
 
         it('without a credential from a URL that the git configuration put there', async () => {
