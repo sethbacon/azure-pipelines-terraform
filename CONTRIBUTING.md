@@ -422,7 +422,7 @@ Releases are fully automated via [release-please](https://github.com/googleapis/
 2. release-please opens a **Release PR** that bumps `azure-devops-extension.json` (`version`) and updates `CHANGELOG.md`.
 3. The per-task `Minor` bumps happen **automatically** on the Release PR. ADO agents cache tasks by `Major.Minor` and will not pick up new code until `Minor` increments, so every task whose `src/` changed OR whose `task.json` itself changed (e.g. a `defaultValue` edit with no accompanying `src/` change) since the last release must have its `task.json` `Minor` incremented before the release is tagged. Three layers enforce this, so in the normal case there is nothing to do by hand:
 
-   - **Auto-bump (primary):** `.github/workflows/release-pr-minor-bumps.yml` triggers on the Release PR (head branch `release-please--…`), runs `scripts/bump-minor-versions.js`, and commits + pushes the bumps back to the PR branch using the release App token — pushing with the App token (not `GITHUB_TOKEN`) is what re-triggers the PR's checks. It is idempotent and self-healing: release-please force-pushes its branch on every new `main` commit, wiping the bump commit, and this workflow re-runs on the resulting `synchronize` and re-applies it (its own push also fires `synchronize`, but that second run is a clean no-op).
+   - **Auto-bump (primary):** the `auto-bump` job in `.github/workflows/release-please.yml` runs after every release-please run on `main`. It looks for the open Release PR (head branch `release-please--…`), runs `scripts/bump-minor-versions.js` from `main` on its files, and commits + pushes the bumps back to the PR branch using the release App token — pushing with the App token (not `GITHUB_TOKEN`) is what re-triggers the PR's checks. It is idempotent and self-healing: release-please force-pushes its branch on every new `main` commit, wiping the bump commit, and the job re-applies it in the same run. It does not run on the pull request itself, because it uses the release App key, which only `main` can read (the `release-automation` environment).
    - **Merge gate (backstop):** the `Release PR Minor Bumps` required check in `.github/workflows/pr-checks.yml` runs `scripts/check-minor-bumps.js` against the Release PR and fails it if any bump is still missing.
    - **Tag-time guard (final defense):** `release.yml`'s `Verify per-task Minor bumps` step re-runs the same check after the tag is pushed and fails the release if anything slipped through.
 
@@ -432,7 +432,7 @@ Releases are fully automated via [release-please](https://github.com/googleapis/
    automation bumps any task whose `src/` OR `task.json` changed (#676), which already covers
    this; when unsure whether a change qualifies, bump it.
 
-   **Manual fallback (only if the automation is broken):** if the auto-bump workflow is disabled/failing and the merge gate is red, run `node scripts/bump-minor-versions.js` from the repo root — or bump `Minor` by 1 (leave `Patch` at 0) by hand in the `task.json` of every task whose `src/` changed since the last release:
+   **Manual fallback (only if the automation is broken):** if the auto-bump job is disabled/failing and the merge gate is red, run `node scripts/bump-minor-versions.js` from the repo root — or bump `Minor` by 1 (leave `Patch` at 0) by hand in the `task.json` of every task whose `src/` changed since the last release:
    - `Tasks/TerraformTask/TerraformTaskV5/task.json` — if TerraformTaskV5 changed
    - `Tasks/TerraformInstaller/TerraformInstallerV1/task.json` — if TerraformInstallerV1 changed
    - `Tasks/TerraformProviderMirror/TerraformProviderMirrorV1/task.json` — if TerraformProviderMirrorV1 changed
@@ -465,7 +465,7 @@ Releases are fully automated via [release-please](https://github.com/googleapis/
 | `AZDO_PUBLISH_CLIENT_ID`   | Variable | Client ID of the Entra app whose federated credential publishes to the Marketplace |
 | `AZDO_PUBLISH_TENANT_ID`   | Variable | Entra tenant ID for the publish login                                              |
 | `RELEASE_DISPATCH_APP_ID`  | Variable | GitHub App client ID for release-please                                            |
-| `RELEASE_DISPATCH_APP_KEY` | Secret   | GitHub App private key for release-please                                          |
+| `RELEASE_DISPATCH_APP_KEY` | Secret   | GitHub App private key for release-please, in the `release-automation` environment |
 
 The Marketplace publish uses **GitHub OIDC federated to Microsoft Entra** — there is no stored Marketplace PAT. The `release.yml` publish job runs under the `marketplace` environment with `id-token: write`, signs in via `azure/login` using `AZDO_PUBLISH_CLIENT_ID`/`AZDO_PUBLISH_TENANT_ID`, exchanges the OIDC token for a short-lived Entra access token, and passes it to `tfx extension publish`. The Entra app must have a federated credential whose subject is `repo:sethbacon/azure-pipelines-terraform:environment:marketplace`.
 
