@@ -83,6 +83,8 @@ const SITE_ROWS: SiteRow[] = [
     { file: TF, fn: 'downloadZipFromMirror', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: TF, fn: 'downloadZipFromOpenTofu', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
+    { file: PA, fn: 'downloadPolicyAgent', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
+    { file: PA, fn: 'verifyRegistrySums', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadOpaOfficial', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadFromRegistry', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadFromMirror', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
@@ -150,6 +152,7 @@ const SITE_ROWS: SiteRow[] = [
 
     // ---------------- PolicyAgentInstallerV1: Sentinel (GPG) + OPA (sha256 only) ---
     { file: PA, fn: 'downloadPolicyAgent', kind: 'CACHE-ADMIT', verdict: 'REVERIFIES-AND-GATES' },
+    { file: PA, fn: 'downloadPolicyAgent', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'ACQUIRE', verdict: 'VERIFIED' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
@@ -161,6 +164,8 @@ const SITE_ROWS: SiteRow[] = [
     { file: PA, fn: 'downloadOpaOfficial', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadFromRegistry', kind: 'ACQUIRE', verdict: 'VERIFIED' },
     { file: PA, fn: 'downloadFromRegistry', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
+    { file: PA, fn: 'verifyRegistrySums', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
+    { file: PA, fn: 'verifyRegistrySums', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadFromMirror', kind: 'ACQUIRE', verdict: 'VERIFIED' },
     { file: PA, fn: 'downloadFromMirror', kind: 'SUMS-ABSENT', verdict: 'EXEMPT-NO-SIGNATURE-TRUST-ROOT' },
     { file: PA, fn: 'downloadFromMirror', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },

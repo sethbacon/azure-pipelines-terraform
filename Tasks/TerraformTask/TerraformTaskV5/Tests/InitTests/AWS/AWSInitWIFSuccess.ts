@@ -46,7 +46,7 @@ let a: ma.TaskLibAnswers = <ma.TaskLibAnswers>{
         "terraform": true
     },
     "exec": {
-        "terraform init -backend-config=bucket=DummyBucket -backend-config=key=DummyKey": {
+        "terraform init -backend-config=bucket=DummyBucket -backend-config=key=DummyKey -backend-config=region=us-east-1": {
             "code": 0,
             "stdout": "Executed Successfully"
         }

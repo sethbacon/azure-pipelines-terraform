@@ -1,4 +1,4 @@
-import { HttpClient, parseJson, delay, retryHttp, truncateBody } from './http';
+import { HttpClient, HttpResponse, parseJson, delay, retryAfterMs, retryHttp, truncateBody } from './http';
 import { createModuleArchive } from './archive';
 import { HcpExistingVersion, HcpModuleMode, HcpPublishMode, ModuleCoordinates, PublishResult, RegistryPublisher } from './types';
 import { extractUrlTokenSecrets, scrubSecretsFromMessage } from '@4cloudguru/pipeline-task-core';
@@ -176,12 +176,16 @@ function uploadLink(body: string): string | undefined {
  * uploads the module archive (no-VCS), creates the version from a commit
  * (VCS branch), or observes the version a pushed tag produces (VCS tag).
  */
+/** The wait between two polls of a version that is not ready. */
+const POLL_INTERVAL_MS = 3000;
+
 export class HcpPublisher implements RegistryPublisher {
     constructor(
         private readonly http: HttpClient,
         private readonly options: HcpOptions,
         private readonly log: (message: string) => void = console.log,
         private readonly buildArchive: (directory: string, exclude?: string[]) => Promise<Uint8Array> = createModuleArchive,
+        private readonly sleep: (ms: number) => Promise<void> = delay,
     ) { }
 
     private build(): Promise<Uint8Array> {
@@ -475,33 +479,39 @@ export class HcpPublisher implements RegistryPublisher {
         }
     }
 
-    /** Polls until the version is `ok`; throws if it fails ingestion or the deadline passes. */
+    /** Polls until the version is `ok`; throws if it fails ingestion, access is refused or the deadline passes. */
     private async waitForOk(headers: Record<string, string>): Promise<void> {
         const o = this.options;
         const deadline = Date.now() + o.timeoutSeconds * 1000;
         for (; ;) {
-            let status: string | undefined;
+            let resp: HttpResponse | undefined;
             // A single poll failing (e.g. a per-request timeout or transient 5xx)
             // must not abort the wait; keep polling until the wall-clock deadline.
             try {
-                const resp = await this.http('GET', moduleUrl(o), headers);
-                if (resp.status >= 200 && resp.status < 300) {
-                    status = versionStatus(resp.body, o.version);
-                }
+                resp = await this.http('GET', moduleUrl(o), headers);
             } catch (err) {
                 this.log(tasks.loc('HcpPollingFailed', err instanceof Error ? err.message : String(err)));
             }
+            const answered = resp !== undefined && resp.status >= 200 && resp.status < 300;
+            const status = answered ? versionStatus(resp!.body, o.version) : undefined;
             if (status === 'ok') {
                 return;
             }
-            // Outside the try: this must propagate rather than be swallowed as a poll failure.
             if (status && isFailedStatus(status)) {
                 throw new Error(tasks.loc('HcpVersionIngestFailed', o.version, status));
             }
-            if (Date.now() >= deadline) {
+            if (resp?.status === 401 || resp?.status === 403) {
+                throw new Error(tasks.loc('HcpPollRefused', resp.status, o.version));
+            }
+            const remainingMs = deadline - Date.now();
+            if (remainingMs <= 0) {
                 throw new Error(tasks.loc('HcpWaitTimedOut', o.timeoutSeconds, o.version));
             }
-            await delay(3000);
+            const waitMs = Math.min(Math.max(POLL_INTERVAL_MS, resp?.status === 429 ? retryAfterMs(resp) ?? 0 : 0), remainingMs);
+            if (resp && !answered) {
+                this.log(tasks.loc('HcpPollNonSuccess', resp.status, Math.ceil(waitMs / 1000)));
+            }
+            await this.sleep(waitMs);
         }
     }
 }

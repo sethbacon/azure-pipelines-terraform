@@ -256,11 +256,23 @@ const FAMILIES = [
         ],
     },
     {
+        // Which program the two tasks run that use an installed tool: the one its
+        // installer verified and recorded goes before a program of that name on PATH.
+        dirs: [
+            'Tasks/TerraformPolicyCheck/TerraformPolicyCheckV1/src',
+            'Tasks/TerraformDocs/TerraformDocsV1/src',
+        ],
+        modules: [
+            'tool-path.ts',
+        ],
+    },
+    {
         // Realpath-based containment guard (`isWithinWorkingDirectory`): resolves
         // symlinks on both sides before comparing, so an in-tree symlink pointing
         // outside the base directory cannot pass a purely lexical prefix check.
         // Carried by every task that resolves a CONTENT-supplied path (front-matter
-        // `includes:`, `<img src>`, a module manifest) before reading it. Operator-
+        // `includes:`, `<img src>`, a module manifest, a folder in a cloned policy
+        // repo) before reading it. Operator-
         // supplied output paths are deliberately NOT guarded -- see the comment in
         // Markdown2HtmlV1/src/converter.ts. A drift would silently reopen the
         // traversal on one task while the others stay closed, so keep byte-identical.
@@ -268,6 +280,7 @@ const FAMILIES = [
             'Tasks/Markdown2Html/Markdown2HtmlV1/src',
             'Tasks/PublishKbArticle/PublishKbArticleV1/src',
             'Tasks/TerraformDriftReport/TerraformDriftReportV1/src',
+            'Tasks/TerraformPolicyCheck/TerraformPolicyCheckV1/src',
         ],
         modules: [
             'path-containment.ts',

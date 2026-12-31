@@ -264,6 +264,16 @@ Every provider comes from the mirror, and only the versions the mirror lists can
     allowDirectFallback: false
 ```
 
+### Check the providers of a mirror
+
+Terraform checks a provider's publisher signature only when it installs from the origin registry. From a mirror it accepts whatever the mirror serves, unless the lock file (`.terraform.lock.hcl`) has other hashes. So record the hashes once, on a computer that reaches the origin registry, for every platform your agents run on, and commit the file:
+
+```bash
+terraform providers lock -platform=linux_amd64 -platform=windows_amd64
+```
+
+`lockfileReadonly: true` on the init step then makes `init` fail when a provider is not in the lock file, instead of adding what the mirror served. A provider that does not match its hashes always fails.
+
 ### Mirror with some providers installed directly
 
 List the providers the mirror should not serve. They are installed from the origin registry; everything else stays on the mirror.
@@ -426,7 +436,7 @@ With a Workload Identity Federation service connection, the default is to export
 
 #### Plan with targets, a forced replacement and limits
 
-`targetResources` takes one address per line, each passed as `-target=<address>`. `replaceAddress` is passed as `-replace=<address>` (Terraform 1.0 or later) and `parallelism` as `-parallelism=<n>`. `commandTimeoutMinutes` ends the Terraform process when it runs longer than that many minutes and fails the step; the default `0` sets no limit, and the limit applies to every command the task runs.
+`targetResources` takes one address per line, each passed as `-target=<address>`. `replaceAddress` is passed as `-replace=<address>` (Terraform 1.0 or later) and `parallelism` as `-parallelism=<n>`. `commandTimeoutMinutes` ends the Terraform process when it runs longer than that many minutes and fails the step; the default `0` sets no limit, and the limit applies to every command the task runs. Terraform is interrupted first and has two minutes to save the state and release the lock; then, or at once on a Windows agent, it is killed, and the [state can stay locked](troubleshooting.md#error-acquiring-the-state-lock).
 
 `targetResources` and `parallelism` also apply to `apply`, `destroy` and `refresh`, and `replaceAddress` also to `apply`. When an `apply` step applies a saved plan, set `targetResources` and `replaceAddress` on the plan step instead: Terraform rejects planning options together with a saved plan.
 
@@ -1913,7 +1923,7 @@ job runs (GitHub for OPA, the HashiCorp checkpoint API for Sentinel), so pin a
 version for reproducible builds. Sentinel is verified against the GPG-signed
 `SHA256SUMS` from releases.hashicorp.com, and `requireGpgSignature` (default
 `true`) makes the install fail when the signature file is unavailable. That input
-has no effect for OPA, which publishes no signature, or for the registry source.
+has no effect for OPA, which publishes no signature.
 OPA's `.sha256` file only proves the download arrived intact, not who published it.
 
 ```yaml
@@ -1978,9 +1988,15 @@ The task asks the registry for
 `<registryUrl>/terraform/binaries/<name>/versions/<version>/<os>/<arch>`, where
 `<name>` is `registryMirrorName` (`opa` by default; set it to `sentinel` for
 Sentinel). The answer holds an HTTPS `download_url` and the file's `sha256`, and
-`latest` is resolved by the registry. That `sha256` is the only integrity check on
-this path: no signature is verified, and with `requireChecksum` on, a registry
-that returns no `sha256` fails the install.
+`latest` is resolved by the registry.
+
+For Sentinel, tfpolicy-plugin and tfpolicy the answer can also name the version's
+`SHA256SUMS` and its signature (`shasums_url` and `shasums_signature_url`). The task
+then verifies that signature against HashiCorp's key and takes the checksum from
+the verified file; `requireGpgSignature` applies. Without them, and always for OPA,
+the `sha256` is the only integrity check. The task warns about that for the agents
+that HashiCorp signs. With `requireChecksum` on, a registry that returns neither
+fails the install.
 
 By default the task refuses a registry or `download_url` host that is, or
 resolves to, a private or link-local address, and accepts any other.
@@ -2138,9 +2154,10 @@ deletes_resources if {
 
 #### Use a specific engine binary
 
-The task finds `opa` or `sentinel` on `PATH`, which is where
-`PipelinePolicyAgentInstaller@1` puts it. `policyAgentPath` names the binary
-instead, for example the one the installer reports in `policyAgentLocation`:
+The task runs the engine that `PipelinePolicyAgentInstaller@1` installed last in the
+job, if it is the one in `engine`, and otherwise the `opa` or `sentinel` on `PATH`.
+`policyAgentPath` names the binary instead, for example the one that a certain
+installer step reports in `policyAgentLocation`:
 
 ```yaml
 - task: PipelinePolicyAgentInstaller@1
@@ -2181,7 +2198,8 @@ evaluated against the raw `terraform show -json` schema, not the TFC/TFE
 `sentinelImportName` (default `tfplan`) is the name of that static import and must
 be a valid identifier. `defaultEnforcementLevel` decides what a failed policy
 does: `advisory` only warns, `soft-mandatory` (the default) fails the task unless
-`overrideSoftMandatory` is `true`, and `hard-mandatory` always fails.
+`overrideSoftMandatory` is `true`, and `hard-mandatory` always fails. A policy that
+Sentinel cannot read or run fails the task at every level.
 
 #### Run an HCP Terraform policy set
 
@@ -2281,7 +2299,7 @@ The repository is cloned over HTTPS into the agent temp directory and removed
 when the step ends. `policyRepoRef` (default `main`) is a branch, a tag or a full
 40-character commit SHA; pin a SHA so that a moved branch cannot change what is
 enforced. `policyRepoSubdir` selects a folder inside the clone and cannot point
-outside it. `policyRepoToken` authenticates a private repository without putting
+outside it, also not through a symbolic link. `policyRepoToken` authenticates a private repository without putting
 the token in the URL or in the git command line, so it must be a secret variable,
 and `policyRepoUrl` must not carry a `user:password@` part.
 
@@ -2433,7 +2451,7 @@ is also the exact callback body). Reference them by the task `name`, e.g.
     callbackUrl: 'https://tsm.example.com/api/v1/drift/ingest'
     callbackToken: '$(tsm-callback-token)'     # per-run one-shot secret; sent as X-TSM-Callback-Token
     rejectUnauthorized: true                   # default; set false only for an untrusted private-CA endpoint
-    failOnCallbackError: false                 # default true; false warns instead of failing on a non-2xx response
+    failOnCallbackError: false                 # default true; false warns instead of failing when the callback fails
 ```
 
 The result is POSTed **only when both `callbackUrl` and `callbackToken` are
@@ -2450,11 +2468,11 @@ URL that does not parse, or one carrying `user:password@` credentials — the ta
 fails rather than sending the token to an unverified peer.
 
 `failOnCallbackError` (default `true`) fails the task when the callback endpoint
-answers outside the 2xx range; `false` logs a warning and lets the build
-continue, which suits a report that is only advisory. A request that gets no
-answer at all (connection refused or reset, a TLS failure, a timeout) is retried
-up to three times and then still fails the task. A received response is never
-retried, because the callback token is one-shot.
+answers outside the 2xx range or does not answer; `false` logs a warning and lets
+the build continue, which suits a report that is only advisory. When the host name
+is not found or no connection can be made, the task tries up to three more times.
+It never repeats a request that it has sent, because the callback token is
+one-shot: if only the answer got lost, State Manager can have recorded the result.
 
 ### Emit a SARIF report
 
@@ -2990,7 +3008,7 @@ the full path of the installed binary (its directory is also prepended to `PATH`
 ## PipelineTerraformDocs@1
 
 Generate documentation for a Terraform module with terraform-docs. Requires
-terraform-docs on `PATH` — run `PipelineTerraformDocsInstaller@1` first.
+terraform-docs — run `PipelineTerraformDocsInstaller@1` first, or have it on `PATH`.
 terraform-docs exits non-zero on error and, with `outputCheck`, when the target
 file is out of date — either fails the task.
 
@@ -3022,8 +3040,8 @@ markers yourself before the first run:
   displayName: 'Show the generated file'
 ```
 
-`generatedFilePath` is the module path joined with `outputFile`. The task sets it
-only when `outputFile` is set.
+`generatedFilePath` is the module path joined with `outputFile`, or `outputFile`
+itself when it is an absolute path. The task sets it only when `outputFile` is set.
 
 ### Replace a whole file
 

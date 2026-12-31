@@ -1,10 +1,17 @@
 import tasks = require('azure-pipelines-task-lib/task');
-import { readUrlInput } from '@4cloudguru/pipeline-task-ado';
+import fs = require('fs');
+import path = require('path');
+import { readUrlInput, tightenFilePermissions } from '@4cloudguru/pipeline-task-ado';
 import { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import { TerraformAuthorizationCommandInitializer } from './terraform-commands';
 import { BaseTerraformCommandHandler, splitNonEmptyLines } from './base-terraform-command-handler';
 
+/** A password in a URL, or a setting that a backend signs in with. */
+const CREDENTIAL_SETTING = /:\/\/[^/\s@]*:[^/\s@]+@|\b(?:password|token|access_token|access_key|secret_key|secret_id|client_secret|sas_token)\s*=/i;
+
 export class TerraformCommandHandlerGeneric extends BaseTerraformCommandHandler {
+    private credentialInArgs = false;
+
     constructor() {
         super();
         this.providerName = "generic";
@@ -18,7 +25,25 @@ export class TerraformCommandHandlerGeneric extends BaseTerraformCommandHandler 
 
         const configArgs = readUrlInput("backendConfigArgs", false);
         for (const trimmed of splitNonEmptyLines(configArgs, { skipComments: true })) {
+            this.credentialInArgs ||= CREDENTIAL_SETTING.test(trimmed);
             terraformToolRunner.arg(`-backend-config=${trimmed}`);
+        }
+        if (this.credentialInArgs) {
+            tasks.warning(
+                "backendConfigArgs holds a password, key or token. Other processes on the agent can read it on Terraform's " +
+                "command line, and Terraform saves it in .terraform/terraform.tfstate and in every plan file. Use the " +
+                "environment variable of the backend instead, for example PG_CONN_STR, TF_HTTP_PASSWORD or CONSUL_HTTP_TOKEN.");
+        }
+    }
+
+    /** Terraform has just saved the backend settings, with the default permissions. */
+    protected async afterInit(_initFailed: boolean): Promise<void> {
+        const cacheFilePath = path.resolve(this.getWorkingDirectory(), '.terraform/terraform.tfstate');
+        if (!this.credentialInArgs || !fs.existsSync(cacheFilePath)) return;
+        try {
+            tightenFilePermissions(cacheFilePath);
+        } catch (error) {
+            tasks.warning(`Could not restrict ${cacheFilePath}, which holds the backend's credential, to the agent's user: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 

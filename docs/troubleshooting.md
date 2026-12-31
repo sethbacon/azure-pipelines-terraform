@@ -196,6 +196,18 @@ valid for minutes. Either the clock of the agent is wrong, or the token was requ
 
 **Fix:** Review the trust policy on the IAM role. The `Condition` block must name your organization's issuer (`vstoken.dev.azure.com/<ORG_ID>`), the audience `api://AzureADTokenExchange` and the subject `sc://<organization>/<project>/<service connection name>`. See [AWS WIF Setup Guide](setup/aws-wif-setup.md).
 
+### AWS — the state bucket is in another region than `awsRegion`
+
+**Symptom:** `init` succeeds, but `plan` or `apply` cannot open the state because the bucket is in
+another region.
+
+**Cause:** Up to version 1.23.2, an `init` with Workload Identity Federation did not save
+`backendAWSRegion` in the working directory, so later commands looked for the bucket in the region of
+the provider. `init` now saves it. It cannot add it to a working directory that an earlier version set
+up, because Terraform then stops with "Backend configuration changed", so it warns there instead.
+
+**Fix:** Run `init` once in a clean workspace (delete the `.terraform` directory).
+
 ### GCP — "Error getting access token: identity provider returned an error response"
 
 **Cause:** The Workload Identity Pool/Provider configuration does not match the OIDC token claims.
@@ -433,6 +445,19 @@ variables:
 
 Add the `PipelinePolicyAgentInstaller@1` task before `PipelineTerraformPolicyCheck@1`,
 or set the check task's `policyAgentPath` to the binary explicitly.
+
+### Sentinel: "no policy was evaluated"
+
+Sentinel could not parse or load one of the policies, and then evaluates none of
+them. The task fails at every enforcement level. The message quotes Sentinel's own
+error with the file and line. `sentinel fmt -check` and `mode: test` in the
+pipeline of the policy repository find such an error earlier.
+
+### Policy repository: "The process '…git' failed with exit code 128"
+
+Git's own error follows the exit code. `Authentication failed` or a 403/404 means that
+`policyRepoToken` is missing, expired or cannot read the repository; `Remote branch …
+not found` means that `policyRepoRef` is not a branch or tag there.
 
 ### Terraform Policy: "mandatory policy check(s) failed"
 

@@ -1,5 +1,5 @@
 import type * as TaskLib from 'azure-pipelines-task-lib/task';
-import { createHttpsClient, HttpResponse, HttpPreflightError, DEFAULT_REQUEST_TIMEOUT_MS } from './https-client';
+import { createHttpsClient, HttpResponse, DEFAULT_REQUEST_TIMEOUT_MS } from './https-client';
 import { retryAsync, assertTlsOptOutDestinationIsPrivate, TlsOptOutDestinationError } from '@4cloudguru/pipeline-task-core';
 
 // The HTTPS transport (createHttpsClient, truncateBody, types) is shared
@@ -93,16 +93,20 @@ export function postJson(
 }
 
 /**
- * Retries postJson on a bounded number of pure TRANSPORT failures only (a
- * thrown error -- connection refused/reset, TLS failure, socket timeout, or
- * the response-size guard). A received HTTP response, including a 5xx, is
- * returned immediately and never retried: the callback token is one-shot, so
- * if the server received and validated the request but its response was
- * lost in transit, a retry could be rejected as a replay of an
- * already-consumed token -- indistinguishable, from the client's side, from
- * "the callback simply hasn't landed yet". A pure transport failure carries
- * no such ambiguity: no response was ever received, so the server cannot
- * have consumed the token.
+ * Whether the request failed before anything of it was sent: the name was not found, or no
+ * connection could be made. Node names the failed system call, and joins the errors of all
+ * addresses that it tried in one error.
+ */
+function failedBeforeSending(error: unknown): boolean {
+    const { errors, syscall } = error as NodeJS.ErrnoException & { errors?: unknown[] };
+    return errors ? errors.every(failedBeforeSending) : syscall === 'connect' || syscall === 'getaddrinfo';
+}
+
+/**
+ * Retries postJson a bounded number of times, but only while nothing was sent. The
+ * callback token is one-shot: once the request is on its way, the server can have used the
+ * token up, whether its answer is a 5xx or gets lost, and a retry would be refused as a
+ * replay and report a failure for a result that was recorded (#1395).
  */
 export async function postJsonWithRetry(
     url: string,
@@ -117,18 +121,8 @@ export async function postJsonWithRetry(
     return retryAsync(() => postJson(url, headers, body, rejectUnauthorized, timeoutMs), {
         retries,
         baseDelayMs,
-        // Deliberately NEVER retry a received response -- even a 5xx (see the
-        // doc-comment above): the one-shot callback token makes a retry-after-
-        // response ambiguous with a token-replay rejection. retryResult defaults to
-        // "never", but it is set explicitly here to lock that design decision.
         retryResult: () => false,
-        // A pure transport failure (no response received) is retried -- EXCEPT
-        // HttpPreflightError: a malformed url or proxy config throws
-        // synchronously, before any request is dispatched, from inputs fixed for
-        // the whole task run -- so it fails identically on every attempt.
-        // Retrying it wastes the entire budget delaying a guaranteed failure
-        // rather than surfacing it immediately.
-        retryError: (err) => !(err instanceof HttpPreflightError),
+        retryError: failedBeforeSending,
         onRetry: (attempt, _delayMs, outcome) => {
             if (outcome.kind === 'error') {
                 const reason = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);

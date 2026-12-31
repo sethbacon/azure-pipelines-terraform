@@ -46,6 +46,8 @@ describe('runAzLogin — opt-in az login gate, argv shape & secret masking (#635
     // the exec options passed to execAsync.
     let createdTools: { path: string; args: string[]; execOptions: unknown[] }[] = [];
     let nextExitCode = 0;
+    /** What az writes to stderr, by the arguments of the call. */
+    let stderrOf: (args: string[]) => string = () => '';
 
     beforeEach(() => {
         originalFetch = globalThis.fetch;
@@ -53,6 +55,7 @@ describe('runAzLogin — opt-in az login gate, argv shape & secret masking (#635
         setSecretCalls.length = 0;
         createdTools = [];
         nextExitCode = 0;
+        stderrOf = () => '';
 
         t.debug = () => { /* silence */ };
         t.warning = () => { /* silence the SP deprecation warning */ };
@@ -62,14 +65,19 @@ describe('runAzLogin — opt-in az login gate, argv shape & secret masking (#635
         t.tool = (path: string) => {
             const rec = { path, args: [] as string[], execOptions: [] as unknown[] };
             createdTools.push(rec);
+            const listeners: Record<string, (data: string) => void> = {};
             const tool = {
+                on(event: string, listener: (data: string) => void) { listeners[event] = listener; },
                 arg(a: string | string[]) {
                     if (Array.isArray(a)) { rec.args.push(...a); } else { rec.args.push(a); }
                     return tool;
                 },
                 async execAsync(opts?: unknown) {
                     rec.execOptions.push(opts);
-                    return nextExitCode;
+                    const stderr = stderrOf(rec.args);
+                    if (!stderr) return nextExitCode;
+                    listeners.stderr(stderr);
+                    return 2;
                 },
             };
             return tool;
@@ -122,7 +130,7 @@ describe('runAzLogin — opt-in az login gate, argv shape & secret masking (#635
         assert.ok(setSecretCalls.includes('fed-oidc-token'), 'the federated token on argv must be setSecret()-masked');
         // externalOutput is added by CommandExecutor.execWithTimeout for every
         // invocation (LoggingCommandFilterL0); silent is what keeps argv out of the log.
-        assert.deepStrictEqual(createdTools[0].execOptions, [{ silent: true, externalOutput: { source: 'childProcess' } }], 'az login runs silent so argv is not echoed');
+        assert.deepStrictEqual(createdTools[0].execOptions, [{ silent: true, ignoreReturnCode: true, externalOutput: { source: 'childProcess' } }], 'az login runs silent so argv is not echoed');
     });
 
     it('ServicePrincipal branch: builds the --password argv and masks the secret before use', async () => {
@@ -145,9 +153,42 @@ describe('runAzLogin — opt-in az login gate, argv shape & secret masking (#635
         await (handler as any).runAzLogin('managedserviceidentity', 'sc-1', '');
 
         assert.strictEqual(createdTools.length, 1);
-        assert.deepStrictEqual(createdTools[0].args, ['login', '--identity', '--username', 'spn-abc']);
+        assert.deepStrictEqual(createdTools[0].args, ['login', '--identity', '--client-id', 'spn-abc']);
         // MSI carries no secret in argv at all.
         assert.deepStrictEqual(setSecretCalls, [], 'the MSI branch places no credential on argv, so nothing to mask');
+    });
+
+    it('MSI branch: an Azure CLI before 2.69.0, which does not know --client-id, gets the id as --username (#1392)', async () => {
+        stderrOf = args => (args.includes('--client-id') ? 'ERROR: unrecognized arguments: --client-id spn-abc' : '');
+        await (new TerraformCommandHandlerAzureRM() as any).runAzLogin('managedserviceidentity', 'sc-1', '');
+        assert.deepStrictEqual(createdTools.map(tool => tool.args), [
+            ['login', '--identity', '--client-id', 'spn-abc'],
+            ['login', '--identity', '--username', 'spn-abc'],
+        ]);
+    });
+
+    it('MSI branch: any other failure is final, and its message says why (#1392)', async () => {
+        stderrOf = () => 'ERROR: Failed to connect to MSI. Please make sure MSI is configured correctly.\n';
+        await assert.rejects(
+            (new TerraformCommandHandlerAzureRM() as any).runAzLogin('managedserviceidentity', 'sc-1', ''),
+            { message: 'az login failed with exit code 2\nERROR: Failed to connect to MSI. Please make sure MSI is configured correctly.' },
+        );
+        assert.strictEqual(createdTools.length, 1);
+    });
+
+    it('MSI branch: a system-assigned identity has no id to pass', async () => {
+        const parameter = t.getEndpointAuthorizationParameter;
+        t.getEndpointAuthorizationParameter = (id: string, name: string) => (name === 'serviceprincipalid' ? undefined : parameter(id, name));
+        await (new TerraformCommandHandlerAzureRM() as any).runAzLogin('managedserviceidentity', 'sc-1', '');
+        assert.deepStrictEqual(createdTools.map(tool => tool.args), [['login', '--identity']]);
+    });
+
+    it('says why the subscription could not be selected (#1392)', async () => {
+        stderrOf = args => (args[0] === 'account' ? "ERROR: The subscription of 'sub-999' doesn't exist in cloud 'AzureCloud'." : '');
+        await assert.rejects(
+            (new TerraformCommandHandlerAzureRM() as any).runAzLogin('managedserviceidentity', 'sc-1', 'sub-999'),
+            /az account set failed with exit code 2\nERROR: The subscription of 'sub-999' doesn't exist/,
+        );
     });
 
     it('sets the active subscription with a second az invocation when a subscription is provided', async () => {
