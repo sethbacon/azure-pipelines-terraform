@@ -4,6 +4,28 @@ All notable changes to **Pipeline Tasks for Terraform** (`sethbacon.pipeline-tas
 
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [semantic versioning](https://semver.org/).
 
+## [1.24.0](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.23.2...v1.24.0) (2026-12-31)
+
+
+### Features
+
+* support Terraform Enterprise as the hcp backend ([#1417](https://github.com/sethbacon/azure-pipelines-terraform/issues/1417)) ([8035c99](https://github.com/sethbacon/azure-pipelines-terraform/commit/8035c99a5167d5963b59fb4f9495d2dad574716e))
+
+
+### Bug Fixes
+
+* check inputs and retries where a wrong guess does harm ([#1411](https://github.com/sethbacon/azure-pipelines-terraform/issues/1411)) ([6d0e51b](https://github.com/sethbacon/azure-pipelines-terraform/commit/6d0e51bf34f0f8f72a03894e03ae1a67b50126a1))
+* check signed sums from a registry and run the installed tools ([#1412](https://github.com/sethbacon/azure-pipelines-terraform/issues/1412)) ([59ab495](https://github.com/sethbacon/azure-pipelines-terraform/commit/59ab495e6105cce06cd0f5c56454a6750c7a52a5))
+* cloud connections in long, mixed and failing runs ([#1410](https://github.com/sethbacon/azure-pipelines-terraform/issues/1410)) ([8cced3a](https://github.com/sethbacon/azure-pipelines-terraform/commit/8cced3adc08f44b030bb195a6829081a367dd2cd))
+* **deps:** update js-yaml, glob and ws for new advisories ([#1414](https://github.com/sethbacon/azure-pipelines-terraform/issues/1414)) ([54527a8](https://github.com/sethbacon/azure-pipelines-terraform/commit/54527a8719799171bd3649e998ae5de58ba963aa))
+* fail policy checks that evaluated nothing, and show git's error ([#1413](https://github.com/sethbacon/azure-pipelines-terraform/issues/1413)) ([2b81e87](https://github.com/sethbacon/azure-pipelines-terraform/commit/2b81e877241fa5d8e849ab0452b75290a0d9df17))
+* renew the OCI session token while Terraform runs ([#1419](https://github.com/sethbacon/azure-pipelines-terraform/issues/1419)) ([269d5fc](https://github.com/sethbacon/azure-pipelines-terraform/commit/269d5fc38af429dd89da86759b489b0ad0cf0b7f))
+
+
+### Documentation
+
+* correct the WIF, security and input documentation ([#1415](https://github.com/sethbacon/azure-pipelines-terraform/issues/1415)) ([6bc603f](https://github.com/sethbacon/azure-pipelines-terraform/commit/6bc603f2b5bb404889a5d879e559fcc5aff22333))
+
 ## [1.23.2](https://github.com/sethbacon/azure-pipelines-terraform/compare/v1.23.1...v1.23.2) (2026-12-30)
 
 
