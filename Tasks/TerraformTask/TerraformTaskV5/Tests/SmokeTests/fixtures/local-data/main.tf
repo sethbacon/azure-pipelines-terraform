@@ -17,10 +17,33 @@ variable "env" {
   default = "staging"
 }
 
+# A sensitive value inside a larger one: Terraform marks only its own path, and
+# SmokeL0.ts looks for this text in everything the task prints or attaches.
+variable "login" {
+  type = object({ user = string, keys = map(list(string)) })
+  default = {
+    user = "smoke"
+    keys = { primary = ["smoke-canary-5f3a91"] }
+  }
+  sensitive = true
+}
+
 resource "terraform_data" "example" {
   input = var.env
+
+  # Not `input`: the provider copies that to the `output` attribute, which
+  # Terraform does not mark as sensitive.
+  triggers_replace = {
+    region = "smoke-region"
+    login  = { user = "smoke", keys = var.login.keys }
+  }
 }
 
 output "env_output" {
   value = var.env
+}
+
+output "login" {
+  value     = { region = "smoke-region", login = var.login }
+  sensitive = true
 }

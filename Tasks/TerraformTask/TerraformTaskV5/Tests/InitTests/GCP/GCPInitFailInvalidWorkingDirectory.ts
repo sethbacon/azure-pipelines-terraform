@@ -15,7 +15,7 @@ fs.mkdirSync(wifTempDir, { recursive: true });
 process.env['AGENT_TEMPDIRECTORY'] = wifTempDir;
 import { TEST_GCP_PRIVATE_KEY_SPACES } from '../../test-gcp-fixtures';
 
-let tp = path.join(__dirname, './GCPInitSuccessEmptyWorkingDirL0.js');
+let tp = path.join(__dirname, './GCPInitFailInvalidWorkingDirectoryL0.js');
 let tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
 
 tr.setInput('provider', 'gcp');

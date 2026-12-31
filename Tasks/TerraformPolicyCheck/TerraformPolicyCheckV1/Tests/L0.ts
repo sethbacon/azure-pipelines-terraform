@@ -75,14 +75,14 @@ describe('TerraformPolicyCheck Test Suite', function () {
         });
     }
 
-    function expectFailure(file: string) {
+    function expectFailure(file: string, reason: string) {
         it(file, async () => {
             const tp = path.join(__dirname, `${file}.js`);
             const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
             await tr.runAsync();
             runValidations(() => {
                 assert(tr.failed, 'task should have failed');
-                assert(tr.errorIssues.length > 0, 'should have an error issue');
+                assert(tr.errorIssues.some((e) => e.includes(reason)), `should fail with "${reason}". errors: ${tr.errorIssues}`);
             }, tr);
         });
     }
@@ -90,8 +90,8 @@ describe('TerraformPolicyCheck Test Suite', function () {
     // --- OPA engine ---
     expectSuccess('OpaPassPath');
     expectSuccess('RecordedToolPath');
-    expectFailure('OpaFailPath');
-    expectFailure('OpaFailDefined');
+    expectFailure('OpaFailPath', 'Policy check failed with 2 violation(s)');
+    expectFailure('OpaFailDefined', 'Policy check failed with 1 violation(s)');
 
     it('OpaFailNonEmptyScalarDecision — a scalar decision under the default nonEmpty failMode fails loudly instead of passing (audit id19)', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'OpaFailNonEmptyScalarDecision.js'));
@@ -129,10 +129,10 @@ describe('TerraformPolicyCheck Test Suite', function () {
 
     // --- Sentinel engine (enforcement levels) ---
     expectSuccess('SentinelPassPath');
-    expectFailure('SentinelHardFail');
+    expectFailure('SentinelHardFail', 'Policy check failed with 1 violation(s)');
     expectSuccess('SentinelAdvisoryWarn');
     expectSuccess('SentinelSoftOverride');
-    expectFailure('SentinelUnrecognizedExitFail');
+    expectFailure('SentinelUnrecognizedExitFail', 'Sentinel exited with an unrecognized code (137)');
 
     for (const [policy, level] of [['unreadable', 'advisory'], ['unreadable', 'soft-mandatory'], ['undefined', 'advisory']]) {
         it(`SentinelNoFailedPolicyNamed — ${policy} policy, ${level} with overrideSoftMandatory (#1394)`, async () => {
@@ -297,7 +297,7 @@ describe('TerraformPolicyCheck Test Suite', function () {
 
     // --- Policy source ---
     expectSuccess('GitSourceClone');
-    expectFailure('InsecureGitUrlReject');
+    expectFailure('InsecureGitUrlReject', 'InsecureUrlRejected');
 
     it('GitShaCheckout — SHA checkout succeeds and masks the policy repo token', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'GitShaCheckout.js'));

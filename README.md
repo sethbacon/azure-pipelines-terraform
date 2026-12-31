@@ -823,7 +823,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch strategy, commit conventions, 
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history of changes since the fork.
 
-TerraformTaskV5 ships a **real-terraform behavioral smoke harness** (`npm run test:smoke`) that runs the compiled task end-to-end against a real `terraform` binary on a local backend (no cloud, no mocking); it is a required CI gate — `Build and Test V5 Smoke` on Linux and Windows. See [docs/initiatives/smoke-fuzz-testing-plan.md](docs/initiatives/smoke-fuzz-testing-plan.md) for its design and for the still-**planned** property/fuzz test layer over the security-critical parsers/sanitizers.
+TerraformTaskV5 ships a **real-terraform behavioral smoke harness** (`npm run test:smoke`) that runs the compiled task end-to-end against real `terraform` and `tofu` binaries on a local backend (no cloud, no mocking); it is a required CI gate — `Build and Test V5 Smoke` on Linux and Windows. See [docs/initiatives/smoke-fuzz-testing-plan.md](docs/initiatives/smoke-fuzz-testing-plan.md) for its design and for the still-**planned** property/fuzz test layer over the security-critical parsers/sanitizers.
 
 ---
 

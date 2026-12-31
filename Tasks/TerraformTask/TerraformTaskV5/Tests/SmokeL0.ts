@@ -1,5 +1,6 @@
 import * as assert from 'assert';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
+import * as fs from 'fs';
 import * as path from 'path';
 
 /**
@@ -17,13 +18,42 @@ import * as path from 'path';
  * fixture (Tests/SmokeTests/fixtures/local-data/main.tf) with no mocking at
  * all (TaskMockRunner.run(true)), and asserts on the real exit code and real
  * on-disk artifacts.
+ *
+ * SMOKE_BINARY=tofu runs the same scenarios with OpenTofu.
  */
+
+/** The value of the fixture's sensitive variable. */
+const CANARY = 'smoke-canary-5f3a91';
+
 describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () {
   this.timeout(60000);
 
-  function runValidations(validator: () => void, tr: ttm.MockTestRunner) {
+  /** Reads and removes every file the task attached, by attachment type. */
+  function takeAttachments(stdout: string): { type: string; text: string }[] {
+    return [...stdout.matchAll(/##vso\[task\.addattachment type=([^;\]]+);[^\]]*\](.+)/g)].map(([, type, file]) => {
+      const text = fs.readFileSync(file.trim(), 'utf-8');
+      fs.unlinkSync(file.trim());
+      return { type, text };
+    });
+  }
+
+  /**
+   * Every scenario also proves that the sensitive value of the fixture stays out of
+   * the log and of the attachments. `attached` names the attachment to expect and a
+   * text it must show, so that an empty digest does not count as a redacted one.
+   */
+  function runValidations(validator: () => void, tr: ttm.MockTestRunner, attached?: { type: string; shows: string }) {
     try {
       validator();
+      const attachments = takeAttachments(tr.stdout);
+      assert.deepStrictEqual(attachments.map((a) => a.type), attached ? [attached.type] : []);
+      for (const { text } of attachments) {
+        assert(text.includes(attached!.shows), `the digest should show ${attached!.shows}: ${text}`);
+        assert(!text.includes(CANARY), 'the digest must not contain the sensitive value');
+      }
+      // The agent reads the commands that register a secret and does not log their value.
+      const log = (tr.stdout + tr.stderr).replace(/^##vso\[task\.(?:setsecret|setvariable [^\]]*issecret=true;)\].*$/gm, '');
+      assert(!log.includes(CANARY), 'the log must not contain the sensitive value');
     } catch (error) {
       console.log('STDERR', tr.stderr);
       console.log('STDOUT', tr.stdout);
@@ -40,7 +70,7 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
       runValidations(() => {
         assert(tr.succeeded, 'task should have succeeded. errors: ' + tr.errorIssues);
         assert(tr.stdOutContained('Regression612PlanL0 should have succeeded.'), 'expected the L0 driver to report success');
-      }, tr);
+      }, tr, { type: 'terraform-plan-summary', shows: 'smoke-region' });
     });
 
     it('#612 destroy: user-supplied -out is honored, no task-injected second -out shadows it', async () => {
@@ -62,7 +92,7 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
       runValidations(() => {
         assert(tr.succeeded, 'task should have succeeded. errors: ' + tr.errorIssues);
         assert(tr.stdOutContained('Regression613ApplyL0 should have succeeded.'), 'expected the L0 driver to report success');
-      }, tr);
+      }, tr, { type: 'terraform-apply-summary', shows: 'terraform_data.example' });
     });
 
     it('#613 stderr-surfacing: a real terraform failure message reaches the thrown error under publishApplyResults', async () => {
@@ -73,7 +103,7 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
       runValidations(() => {
         assert(tr.succeeded, 'task should have succeeded. errors: ' + tr.errorIssues);
         assert(tr.stdOutContained('Regression613StderrL0 should have succeeded.'), 'expected the L0 driver to report success');
-      }, tr);
+      }, tr, { type: 'terraform-apply-summary', shows: '"outcome": "failed"' });
     });
 
     it('#749 destroy + publishPlanSummary: a real destroy-plan digest is built and the real destroy still succeeds', async () => {
@@ -84,7 +114,7 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
       runValidations(() => {
         assert(tr.succeeded, 'task should have succeeded. errors: ' + tr.errorIssues);
         assert(tr.stdOutContained('Regression749DestroyPlanSummaryL0 should have succeeded.'), 'expected the L0 driver to report success');
-      }, tr);
+      }, tr, { type: 'terraform-plan-summary', shows: 'smoke-region' });
     });
   });
 
@@ -108,7 +138,7 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
       runValidations(() => {
         assert(tr.succeeded, 'task should have succeeded. errors: ' + tr.errorIssues);
         assert(tr.stdOutContained('BaselinePlanSummaryL0 should have succeeded.'), 'expected the L0 driver to report success');
-      }, tr);
+      }, tr, { type: 'terraform-plan-summary', shows: 'smoke-region' });
     });
 
     it('apply: fresh (no saved plan) + publishApplyResults', async () => {
@@ -119,7 +149,7 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
       runValidations(() => {
         assert(tr.succeeded, 'task should have succeeded. errors: ' + tr.errorIssues);
         assert(tr.stdOutContained('BaselineApplyResultsL0 should have succeeded.'), 'expected the L0 driver to report success');
-      }, tr);
+      }, tr, { type: 'terraform-apply-summary', shows: 'terraform_data.example' });
     });
 
     it('show: current state + publishStateResults', async () => {
@@ -130,7 +160,7 @@ describe('TerraformTaskV5 Smoke Test Suite (real terraform, #719)', function () 
       runValidations(() => {
         assert(tr.succeeded, 'task should have succeeded. errors: ' + tr.errorIssues);
         assert(tr.stdOutContained('BaselineShowStateResultsL0 should have succeeded.'), 'expected the L0 driver to report success');
-      }, tr);
+      }, tr, { type: 'terraform-state-summary', shows: 'smoke-region' });
     });
 
     it('output -json', async () => {

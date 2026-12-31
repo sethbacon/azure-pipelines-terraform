@@ -490,6 +490,10 @@ describe('generateHtmlDocument', () => {
         assert.ok(doc.includes('My Doc'));
     });
 
+    it('has a title of its own when none is given', () => {
+        assert.ok(generateHtmlDocument(['<p>content</p>']).includes('<title>Combined Markdown Files</title>'));
+    });
+
     it('joins multiple content blocks', () => {
         const doc = generateHtmlDocument(['<p>block1</p>', '<p>block2</p>'], 'T');
         assert.ok(doc.includes('<p>block1</p>'));
@@ -883,7 +887,7 @@ describe('Markdown2Html entry point (src/index.ts)', function () {
         await tr.runAsync();
         try {
             assert.ok(tr.failed, 'the entry point must fail closed, not throw or report success. stdout: ' + tr.stdout);
-            assert.ok(tr.errorIssues.length > 0, 'should have an error issue. stdout: ' + tr.stdout);
+            assert.ok(tr.errorIssues.some((e) => e.includes('does-not-exist.md')), 'should fail with "does-not-exist.md". errors: ' + tr.errorIssues);
         } finally {
             fs.rmSync(path.join(os.tmpdir(), 'md2html-entrypoint-missing'), { recursive: true, force: true });
         }

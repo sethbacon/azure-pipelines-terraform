@@ -112,7 +112,7 @@ describe('TerraformInstaller Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             assert.ok(tr.failed, 'src/index.ts must fail closed when the post-install verification fails');
-            assert.ok(tr.errorIssues.length > 0, 'should have an error issue. stdout: ' + tr.stdout);
+            assert.ok(tr.errorIssues.some((e) => e.includes('failed with return code: 1')), 'should fail with "failed with return code: 1". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -166,7 +166,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('missing current_version')), 'should fail with "missing current_version". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -892,7 +892,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('InsecureUrlRejected')), 'should fail with "InsecureUrlRejected". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -903,7 +903,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('Checksum verification is required but the registry did not provide a sha256')), 'should fail with "Checksum verification is required but the registry did not provide a sha256". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -928,7 +928,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('mirrorBaseUrl must use https://')), 'should fail with "mirrorBaseUrl must use https://". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -939,7 +939,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('Sha256VerificationFailed')), 'should fail with "Sha256VerificationFailed". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -950,7 +950,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('InputVersionNotValidSemanticVersion')), 'should fail with "InputVersionNotValidSemanticVersion". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -974,7 +974,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('GPG signature verification failed for SHA256SUMS')), 'should fail with "GPG signature verification failed for SHA256SUMS". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -1034,7 +1034,7 @@ describe('TerraformInstaller Test Suite', function () {
 
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('signature verification is required')), 'should fail with "signature verification is required". errors: ' + tr.errorIssues);
         }, tr);
     });
 

@@ -559,7 +559,7 @@ describe('TerraformDriftReport Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('DriftDetectedFailed')), 'should fail with "DriftDetectedFailed". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -578,7 +578,7 @@ describe('TerraformDriftReport Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             assert(tr.failed, 'task should have failed');
-            assert(tr.errorIssues.length > 0, 'should have an error issue');
+            assert(tr.errorIssues.some((e) => e.includes('PlanFileNotFound')), 'should fail with "PlanFileNotFound". errors: ' + tr.errorIssues);
         }, tr);
     });
 

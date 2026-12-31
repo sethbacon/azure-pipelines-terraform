@@ -29,20 +29,24 @@ tr.registerMock('undici', { ProxyAgent: class { } });
 tr.registerMock('fs', {
   readdirSync: () => [],
   chmodSync: () => { },
-  readFileSync: () => Buffer.from('fake-archive')
+  createReadStream: () => require('stream').Readable.from(Buffer.from('fake-archive'))
 });
 
 tr.registerMock('crypto', {
   randomUUID: () => 'test-uuid',
-  createHash: () => ({ update: () => ({ digest: () => ACTUAL_SHA }) })
+  createHash: () => {
+    const hash: any = new (require('stream').Writable)({ write(_c: any, _e: any, cb: any) { cb(); } });
+    hash.digest = () => ACTUAL_SHA;
+    return hash;
+  }
 });
 
 tr.registerMock('azure-pipelines-tool-lib/tool', {
   findLocalTool: () => null,
   downloadTool: async () => '/tmp/terraform-docs-download.tar.gz',
-  extractTar: async () => '/tmp/terraform-docs-extracted',
+  extractTar: async () => { throw new Error('Should not extract after hash failure'); },
   extractZip: async () => { throw new Error('extractZip should not be called on Linux'); },
-  cacheDir: async () => '/tmp/terraform-docs-cached',
+  cacheDir: async () => { throw new Error('Should not cache after hash failure'); },
   cleanVersion: (v: string) => v,
   prependPath: () => { }
 });
