@@ -135,6 +135,7 @@ import './TokenRefreshL0';
 import './AwsBackendRegionL0';
 import './SensitiveOutputMaskingL0';
 import './GenericBackendCredentialL0';
+import './OptionLikeInputsL0';
 
 describe('Terraform Test Suite', function () {
 

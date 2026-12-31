@@ -125,7 +125,7 @@ async function run() {
         }
 
         if (config.outputFile) {
-            const generated = path.join(config.modulePath, config.outputFile);
+            const generated = path.isAbsolute(config.outputFile) ? config.outputFile : path.join(config.modulePath, config.outputFile);
             tasks.setVariable('generatedFilePath', generated, false, true);
             console.log(tasks.loc('GeneratedFile', generated));
         }

@@ -50,6 +50,8 @@
   "loc.messages.HcpWaitTimedOut": "Timed out after %ss waiting for version %s to become ready.",
   "loc.messages.HcpVersionPublished": "Version %s published to HCP Terraform.",
   "loc.messages.HcpPollingFailed": "Polling version status failed, will retry: %s",
+  "loc.messages.HcpPollNonSuccess": "Status poll returned HTTP %s; polling again in %ss.",
+  "loc.messages.HcpPollRefused": "HCP Terraform refused the status poll with HTTP %s, so the task stopped waiting for version %s, which can still become ready. Check that the token is still valid and can read the module.",
   "loc.messages.PrivateResolveModuleFailed": "Failed to resolve module (HTTP %s): %s",
   "loc.messages.PrivateNoModuleId": "Registry response did not include a module id.",
   "loc.messages.PrivateModuleIdInvalid": "Registry returned a module id '%s' that is not a valid identifier; refusing to use it in an admin API request.",
