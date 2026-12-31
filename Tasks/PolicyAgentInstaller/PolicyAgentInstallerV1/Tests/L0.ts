@@ -22,6 +22,7 @@ import './UrlSecretRedactionL0';
 import './CacheRecheckL0';
 import './CacheContentsL0';
 import './CacheTrustL0';
+import './RegistrySignatureL0';
 import './FetchErrorsL0';
 
 // Table-driven class test for the egress-authorization defect class
@@ -80,14 +81,14 @@ describe('PolicyAgentInstaller Test Suite', function () {
         });
     }
 
-    function expectFailure(file: string) {
+    function expectFailure(file: string, reason: string) {
         it(file, async () => {
             const tp = path.join(__dirname, `${file}.js`);
             const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
             await tr.runAsync();
             runValidations(() => {
                 assert(tr.failed, 'task should have failed');
-                assert(tr.errorIssues.length > 0, 'should have an error issue');
+                assert(tr.errorIssues.some((e) => e.includes(reason)), `should fail with "${reason}". errors: ${tr.errorIssues}`);
             }, tr);
         });
     }
@@ -131,7 +132,7 @@ describe('PolicyAgentInstaller Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             assert.ok(tr.failed, 'src/index.ts must fail closed when the post-install verification fails');
-            assert.ok(tr.errorIssues.length > 0, 'should have an error issue. stdout: ' + tr.stdout);
+            assert.ok(tr.errorIssues.some((e) => e.includes('failed with return code: 1')), 'should fail with "failed with return code: 1". errors: ' + tr.errorIssues);
         }, tr);
     });
 
@@ -208,10 +209,10 @@ describe('PolicyAgentInstaller Test Suite', function () {
     expectSuccess('MirrorAllowedHostAccept');
 
     // #1024: Sentinel's official and mirror sources verify SHA256SUMS against the
-    // pinned HashiCorp GPG key; the registry source has no signature verifier at all,
-    // and requireGpgSignature is hidden on this path by a UI-only visibleRule. A
-    // checksum-verified registry install must still disclose that no signature was
-    // verified, not read identically to a GPG-anchored one.
+    // pinned HashiCorp GPG key; a registry may advertise no signature. A
+    // checksum-verified registry install must then disclose that no signature was
+    // verified, not read identically to a GPG-anchored one (RegistrySignatureL0.ts
+    // covers a registry that does advertise it).
     it('registry sentinel: should warn that the trust anchor is checksum-only even when the checksum verifies (#1024)', async () => {
         const tp = path.join(__dirname, 'RegistrySentinelSuccess.js');
         const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
@@ -670,7 +671,7 @@ describe('PolicyAgentInstaller Test Suite', function () {
     });
 
     // --- Failure cases ---
-    expectFailure('InsecureUrlReject');
+    expectFailure('InsecureUrlReject', 'mirrorBaseUrl must use https://');
     // #1110 finding 2 (class fix): registryUrl / mirrorBaseUrl are bases a fixed
     // path is concatenated onto, so '?' or '#' in them retargets the request while
     // the host allowlist sees nothing. Asserted on the guard's own message: the
@@ -688,11 +689,11 @@ describe('PolicyAgentInstaller Test Suite', function () {
         }, tr);
       });
     }
-    expectFailure('Sha256Fail');
-    expectFailure('MirrorSentinel5xxFail');
-    expectFailure('InvalidVersionFail');
-    expectFailure('OpaRegistryInsecureUrl');
-    expectFailure('OpaRegistryEmptySha256RequireChecksum');
+    expectFailure('Sha256Fail', 'Sha256VerificationFailed');
+    expectFailure('MirrorSentinel5xxFail', 'HTTP 503 fetching SHA256SUMS');
+    expectFailure('InvalidVersionFail', 'InputVersionNotValidSemanticVersion');
+    expectFailure('OpaRegistryInsecureUrl', 'InsecureUrlRejected');
+    expectFailure('OpaRegistryEmptySha256RequireChecksum', 'Checksum verification is required but the registry did not provide a sha256');
 
     it('registry host resolves to a private address: should reject on the DEFAULT (no allowlist) path (#769)', async () => {
         const tp = path.join(__dirname, 'OpaRegistryHostResolvesPrivate.js');

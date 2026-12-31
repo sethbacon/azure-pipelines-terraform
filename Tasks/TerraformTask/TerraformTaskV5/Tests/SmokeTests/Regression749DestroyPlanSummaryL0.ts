@@ -1,9 +1,8 @@
 import tl = require('azure-pipelines-task-lib');
 import fs = require('fs');
-import { execFileSync } from 'child_process';
 import { TerraformCommandHandlerAzureRM } from '../../src/azure-terraform-command-handler';
 import { captureStdout, findAttachmentCommand } from '../test-l0-helpers';
-import { cleanupScratchFixture, realTerraformInit } from './smoke-helpers';
+import { cleanupScratchFixture, realTerraform, realTerraformInit } from './smoke-helpers';
 
 async function run(): Promise<void> {
   const workingDirectory = tl.getInput('workingDirectory')!;
@@ -11,7 +10,7 @@ async function run(): Promise<void> {
     realTerraformInit(workingDirectory);
     // Real state to destroy, created directly (bypassing the task) so this
     // scenario tests ONLY destroy()'s own argv-build + digest mechanism.
-    execFileSync('terraform', ['apply', '-auto-approve', '-no-color'], { cwd: workingDirectory, stdio: 'pipe' });
+    realTerraform(workingDirectory, ['apply', '-auto-approve', '-no-color']);
 
     const handler = new TerraformCommandHandlerAzureRM();
     let response: number | undefined;
@@ -25,7 +24,7 @@ async function run(): Promise<void> {
     }
 
     // The real destroy must have actually happened (state is empty).
-    const stateAfter = JSON.parse(execFileSync('terraform', ['show', '-json'], { cwd: workingDirectory, encoding: 'utf-8' }));
+    const stateAfter = JSON.parse(realTerraform(workingDirectory, ['show', '-json']));
     if (stateAfter.values !== undefined) {
       tl.setResult(tl.TaskResult.Failed, `Regression749DestroyPlanSummaryL0: expected no resources left in state after destroy, got: ${JSON.stringify(stateAfter)}`);
       return;
@@ -48,8 +47,6 @@ async function run(): Promise<void> {
     } catch (error) {
       tl.setResult(tl.TaskResult.Failed, `Regression749DestroyPlanSummaryL0: attachment file was not valid JSON: ${error}`);
       return;
-    } finally {
-      try { fs.unlinkSync(summaryAttachment.path); } catch { /* ignore */ }
     }
 
     if (digest.kind !== 'plan' || digest.planMode !== 'destroy' || digest.resources.length !== 1 || digest.resources[0].address !== 'terraform_data.example') {

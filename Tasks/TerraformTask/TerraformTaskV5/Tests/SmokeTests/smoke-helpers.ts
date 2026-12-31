@@ -4,13 +4,22 @@ import path = require('path');
 import { execFileSync } from 'child_process';
 
 /**
+ * The binary under test: terraform, or tofu in the OpenTofu step of the CI job.
+ * MockTestRunner clears every INPUT_* variable of the suite's process after each
+ * scenario, so the choice travels in a variable of its own.
+ */
+const BINARY = process.env['SMOKE_BINARY'] || 'terraform';
+
+/**
  * Copies the shared local-backend `terraform_data` fixture into a fresh
  * scratch directory (under os.tmpdir()) and returns its path. Each scenario
  * gets its own directory so parallel/sequential scenarios never collide over
  * `.terraform/`, state, or lock files -- and a fresh `terraform init` (fully
  * offline: the fixture declares no provider) is required per scratch dir.
+ * Also makes the task run the binary under test.
  */
 export function prepareScratchFixture(): string {
+    process.env['INPUT_BINARYNAME'] = BINARY;
     const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-smoke-'));
     const fixtureSrc = path.join(__dirname, 'fixtures', 'local-data', 'main.tf');
     fs.copyFileSync(fixtureSrc, path.join(scratchDir, 'main.tf'));
@@ -24,6 +33,11 @@ export function cleanupScratchFixture(scratchDir: string): void {
     } catch {
         // best-effort -- os.tmpdir() is periodically reaped by the OS/agent anyway.
     }
+}
+
+/** Runs the binary under test directly, not through the task, and returns what it prints. */
+export function realTerraform(workingDirectory: string, args: string[]): string {
+    return execFileSync(BINARY, args, { cwd: workingDirectory, encoding: 'utf-8', stdio: 'pipe' });
 }
 
 /**
@@ -40,7 +54,7 @@ export function cleanupScratchFixture(scratchDir: string): void {
  * backend's own arg validation anyway.
  */
 export function realTerraformInit(workingDirectory: string): void {
-    execFileSync('terraform', ['init', '-no-color'], { cwd: workingDirectory, stdio: 'pipe' });
+    realTerraform(workingDirectory, ['init', '-no-color']);
 }
 
 /**

@@ -78,14 +78,14 @@ describe('TerraformDocsInstaller Test Suite', function () {
     });
   }
 
-  function expectFailure(file: string) {
+  function expectFailure(file: string, reason: string) {
     it(file, async () => {
       const tp = path.join(__dirname, `${file}.js`);
       const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
       await tr.runAsync();
       runValidations(() => {
         assert(tr.failed, 'task should have failed');
-        assert(tr.errorIssues.length > 0, 'should have an error issue');
+        assert(tr.errorIssues.some((e) => e.includes(reason)), `should fail with "${reason}". errors: ${tr.errorIssues}`);
       }, tr);
     });
   }
@@ -129,7 +129,7 @@ describe('TerraformDocsInstaller Test Suite', function () {
       await tr.runAsync();
       runValidations(() => {
           assert.ok(tr.failed, 'src/index.ts must fail closed when the post-install verification fails');
-          assert.ok(tr.errorIssues.length > 0, 'should have an error issue. stdout: ' + tr.stdout);
+          assert.ok(tr.errorIssues.some((e) => e.includes('failed with return code: 1')), 'should fail with "failed with return code: 1". errors: ' + tr.errorIssues);
       }, tr);
   });
 
@@ -400,7 +400,7 @@ describe('TerraformDocsInstaller Test Suite', function () {
   });
 
   // --- Failure cases ---
-  expectFailure('InsecureUrlReject');
+  expectFailure('InsecureUrlReject', 'mirrorBaseUrl must use https://');
   // #1110 finding 2 (class fix): registryUrl / mirrorBaseUrl are bases a fixed
   // path is concatenated onto, so '?' or '#' in them retargets the request while
   // the host allowlist sees nothing. Asserted on the guard's own message: the
@@ -418,11 +418,11 @@ describe('TerraformDocsInstaller Test Suite', function () {
       }, tr);
     });
   }
-  expectFailure('RegistryInsecureUrl');
-  expectFailure('Sha256Fail');
-  expectFailure('InvalidVersionFail');
-  expectFailure('RegistryEmptySha256RequireChecksum');
-  expectFailure('MirrorChecksumFetch5xxFail');
+  expectFailure('RegistryInsecureUrl', 'InsecureUrlRejected');
+  expectFailure('Sha256Fail', 'Sha256VerificationFailed');
+  expectFailure('InvalidVersionFail', 'InputVersionNotValidSemanticVersion');
+  expectFailure('RegistryEmptySha256RequireChecksum', 'Checksum verification is required but the registry did not provide a sha256');
+  expectFailure('MirrorChecksumFetch5xxFail', 'HTTP 503 fetching .sha256sum');
 
   it('registry withholds sha256 but advertises shasums_url: fails closed and names the registry as the cause', async () => {
     const tp = path.join(__dirname, 'RegistryEmptySha256ShasumsHint.js');

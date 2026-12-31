@@ -15,7 +15,8 @@ tr.setInput('requireChecksum', 'true');
 
 tr.registerMock('os', {
     type: () => 'Windows_NT',
-    arch: () => 'x64'
+    arch: () => 'x64',
+    tmpdir: () => '/tmp'
 });
 
 // dns: storage.example.com is a fictional test host with no real DNS record;

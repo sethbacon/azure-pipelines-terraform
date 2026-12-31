@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import * as path from 'path';
+import * as os from 'os';
 
 // Direct unit tests for the argument builder.
 import './ArgsBuilderL0';
@@ -42,28 +43,35 @@ describe('TerraformDocs Test Suite', function () {
     });
   }
 
-  function expectFailure(file: string) {
+  function expectFailure(file: string, reason: string) {
     it(file, async () => {
       const tp = path.join(__dirname, `${file}.js`);
       const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
       await tr.runAsync();
       runValidations(() => {
         assert(tr.failed, 'task should have failed');
-        assert(tr.errorIssues.length > 0, 'should have an error issue');
+        assert(tr.errorIssues.some((e) => e.includes(reason)), `should fail with "${reason}". errors: ${tr.errorIssues}`);
       }, tr);
     });
   }
 
   // --- Success cases ---
-  it('GenerateMarkdownSuccess writes the output file and sets generatedFilePath', async () => {
+  // terraform-docs 0.24.0 writes to an absolute path as it is.
+  const absolute = path.resolve('docs-out', 'net.md');
+  for (const [outputFile, generated] of [['README.md', path.join('modules/net', 'README.md')], [absolute, absolute]]) it(`GenerateMarkdownSuccess writes ${outputFile} and sets generatedFilePath`, async () => {
     const tp = path.join(__dirname, 'GenerateMarkdownSuccess.js');
     const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
-    await tr.runAsync();
+    process.env.OUTPUT_FILE = outputFile;
+    try {
+      await tr.runAsync();
+    } finally {
+      delete process.env.OUTPUT_FILE;
+    }
     runValidations(() => {
       assert(tr.succeeded, 'task should have succeeded');
       assert(tr.errorIssues.length === 0, 'should have no errors. errors: ' + tr.errorIssues);
       assert(
-        tr.stdout.includes('##vso[task.setvariable variable=generatedFilePath'),
+        tr.stdout.includes(`##vso[task.setvariable variable=generatedFilePath;isOutput=true;issecret=false;]${generated}${os.EOL}`),
         'should set the generatedFilePath output variable'
       );
     }, tr);
@@ -71,6 +79,7 @@ describe('TerraformDocs Test Suite', function () {
 
   expectSuccess('ConsoleOutputSuccess');
   expectSuccess('AdditionalArgsSuccess');
+  expectSuccess('RecordedToolPath');
 
   it('ConsoleOutputLoggingCommandsBlocked — logging commands in terraform-docs output never reach the agent', async () => {
     const tr = new ttm.MockTestRunner(path.join(__dirname, 'ConsoleOutputLoggingCommandsBlocked.js'));
@@ -138,6 +147,6 @@ describe('TerraformDocs Test Suite', function () {
       assert(!/TerraformDocsOutdated/.test(errors), 'a non-check failure must not claim outdated docs, got: ' + errors);
     }, tr);
   });
-  expectFailure('UnsupportedFormatterFail');
-  expectFailure('ConfigFileNotFoundFail');
+  expectFailure('UnsupportedFormatterFail', 'Unsupported terraform-docs formatter: bogus');
+  expectFailure('ConfigFileNotFoundFail', 'terraform-docs config file not found');
 });

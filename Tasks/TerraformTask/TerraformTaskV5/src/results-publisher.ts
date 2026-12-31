@@ -10,6 +10,7 @@ import { knownSecretValues } from './known-secrets';
 import { neutralizeLoggingCommands } from './log-markers';
 import { terraformLoggingCommandsAllowed } from './logging-commands';
 import { PolicyEvent, buildPolicyCases, renderPolicyJUnit, summarizePolicyCases } from './policy-results';
+import { maskSensitiveValue } from './secure-var-file-masking';
 import tasks = require('azure-pipelines-task-lib/task');
 import path = require('path');
 import { randomUUID as uuidV4 } from 'crypto';
@@ -296,6 +297,9 @@ export class ResultsPublisher {
             for (const [key, outputDef] of Object.entries(outputs)) {
                 const def = outputDef as { value?: unknown; sensitive?: boolean; type?: unknown };
                 if (def.value === undefined) continue;
+                const isSecret = def.sensitive === true;
+                // Before the validation below, which skips a value that no variable can hold.
+                if (isSecret) maskSensitiveValue(def.value);
 
                 const stringValue = typeof def.value === 'object'
                     ? JSON.stringify(def.value)
@@ -307,7 +311,6 @@ export class ResultsPublisher {
                     continue;
                 }
 
-                const isSecret = def.sensitive === true;
                 tasks.setVariable(`TF_OUT_${key}`, safeValue, isSecret, true);
                 tasks.debug(`Set pipeline variable TF_OUT_${key}${isSecret ? ' (secret)' : ''}`);
             }

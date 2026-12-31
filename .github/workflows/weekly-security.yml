@@ -360,18 +360,30 @@ jobs:
 
             const problems = [];
 
-            // The exact ~29-context required-status-checks list (CLAUDE.md) is
-            // deliberately NOT diffed context-by-context here -- it changes every
-            // time a task's job matrix changes, which is ordinary maintenance, not
-            // protection drift. Structural settings (strict mode, at least one
-            // configured check) are what silently regresses unnoticed; an
-            // individual context name is not.
+            // The build and test contexts (CLAUDE.md) are deliberately NOT compared
+            // one by one: they change every time a task's job matrix changes, which
+            // is ordinary maintenance, not protection drift. The security gates are:
+            // one that is not required goes red without blocking the merge, and
+            // SECURITY.md documents them as enforced.
+            const SECURITY_CONTEXTS = [
+              'Analyze TypeScript',
+              'Check Shared Module Parity',
+              'Dependency Review',
+              'Workflow Security / Workflow schema (actionlint)',
+              'Workflow Security / Zizmor (workflow security lint)',
+              'replay / replay',
+              'workflow-hardening / Workflow hardening',
+            ];
             const statusChecks = protection.required_status_checks;
             if (!statusChecks || statusChecks.strict !== true) {
               problems.push('required_status_checks.strict is not true (CLAUDE.md: "strict — branch must be up-to-date")');
             }
             if (!statusChecks || !Array.isArray(statusChecks.checks) || statusChecks.checks.length === 0) {
               problems.push('required_status_checks has no configured contexts');
+            }
+            const required = new Set((statusChecks?.checks ?? []).map((check) => check.context));
+            for (const context of SECURITY_CONTEXTS.filter((name) => !required.has(name))) {
+              problems.push(`the security gate "${context}" is not a required status check`);
             }
 
             const reviews = protection.required_pull_request_reviews;

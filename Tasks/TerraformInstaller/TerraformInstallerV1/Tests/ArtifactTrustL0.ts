@@ -83,6 +83,8 @@ const SITE_ROWS: SiteRow[] = [
     { file: TF, fn: 'downloadZipFromMirror', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: TF, fn: 'downloadZipFromOpenTofu', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
+    { file: PA, fn: 'downloadPolicyAgent', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
+    { file: PA, fn: 'verifyRegistrySums', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadOpaOfficial', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadFromRegistry', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
     { file: PA, fn: 'downloadFromMirror', kind: 'DISCARD', verdict: 'REPORTS-DISCARD' },
@@ -150,6 +152,7 @@ const SITE_ROWS: SiteRow[] = [
 
     // ---------------- PolicyAgentInstallerV1: Sentinel (GPG) + OPA (sha256 only) ---
     { file: PA, fn: 'downloadPolicyAgent', kind: 'CACHE-ADMIT', verdict: 'REVERIFIES-AND-GATES' },
+    { file: PA, fn: 'downloadPolicyAgent', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'ACQUIRE', verdict: 'VERIFIED' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadHashicorpOfficial', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
@@ -161,6 +164,8 @@ const SITE_ROWS: SiteRow[] = [
     { file: PA, fn: 'downloadOpaOfficial', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadFromRegistry', kind: 'ACQUIRE', verdict: 'VERIFIED' },
     { file: PA, fn: 'downloadFromRegistry', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
+    { file: PA, fn: 'verifyRegistrySums', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
+    { file: PA, fn: 'verifyRegistrySums', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
     { file: PA, fn: 'downloadFromMirror', kind: 'ACQUIRE', verdict: 'VERIFIED' },
     { file: PA, fn: 'downloadFromMirror', kind: 'SUMS-ABSENT', verdict: 'EXEMPT-NO-SIGNATURE-TRUST-ROOT' },
     { file: PA, fn: 'downloadFromMirror', kind: 'VERIFY', verdict: 'DISCARDS-ON-FAILURE' },
@@ -234,54 +239,51 @@ const MARKER_ROWS: MarkerRow[] = [
 
 // --- Table C: end-to-end through the task ----------------------------------
 
-type FlowRow = { fixture: string; what: string; outcome: 'success' | 'failure'; forbidText?: string };
+/** `failsWith`: the text of the expected error; a row without it must succeed. */
+type FlowRow = { fixture: string; what: string; failsWith?: string; forbidText?: string };
 
 const FLOW_ROWS: FlowRow[] = [
     {
         fixture: 'CacheHitVerifyFail',
         what: 'a cache hit whose WELL-FORMED marker does not match the executable (#136)',
-        outcome: 'failure',
+        failsWith: 'CachedToolVerificationFailed',
     },
     {
         fixture: 'CacheHitTruncatedMarkerDegrades',
         what: 'a TRUNCATED marker + an unreachable source degrades instead of bricking the version (#198)',
-        outcome: 'success',
         forbidText: 'CachedToolVerificationFailed',
     },
     {
         fixture: 'CacheHitHashUnavailable',
         what: 'a cache hit with no marker and an unreachable source degrades with a warning (#136 must not over-block)',
-        outcome: 'success',
     },
     {
         fixture: 'CacheHitReverifyMismatch',
         what: 'a cache hit with no marker whose executable differs from the freshly verified release (#136)',
-        outcome: 'failure',
+        failsWith: 'CachedToolReverificationMismatch',
     },
     {
         fixture: 'CacheHitReverifyMirrorWithheld',
         what: 'a reachable MIRROR withholding required material during re-verification — fail closed, not degrade (#136)',
-        outcome: 'failure',
+        failsWith: 'Checksum verification is required but the mirror did not publish a SHA256SUMS file',
     },
     {
         fixture: 'CacheHitReverifyRegistryWithheld',
         what: 'a reachable REGISTRY withholding a required sha256 during re-verification — fail closed (#136)',
-        outcome: 'failure',
+        failsWith: 'Checksum verification is required but the registry did not provide a sha256',
     },
     {
         fixture: 'CacheHitReverifyGpgFail',
         what: 'a reachable source serving a SHA256SUMS whose signature does not verify during re-verification (#136)',
-        outcome: 'failure',
+        failsWith: 'GPG signature verification failed for SHA256SUMS',
     },
     {
         fixture: 'CacheHitVerifyPass',
         what: 'a cache hit whose marker matches installs offline (#136 must not over-block)',
-        outcome: 'success',
     },
     {
         fixture: 'CacheHitVerifyPassForced',
         what: 'forceOnlineReverification=true escalates online even though the local marker is valid, and still succeeds on a genuine match — the residual #136 reopen names: the marker lives beside the executable it protects, so a valid match alone cannot be trusted as an adversarial control',
-        outcome: 'success',
         forbidText: 'ReverifyingCachedTool',
     },
 ];
@@ -490,13 +492,14 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
         });
 
         for (const row of FLOW_ROWS) {
-            it(`${row.outcome === 'failure' ? 'fails' : 'installs'} when ${row.what}`, async () => {
+            it(`${row.failsWith ? 'fails' : 'installs'} when ${row.what}`, async () => {
                 const tr = new ttm.MockTestRunner(path.join(__dirname, `${row.fixture}.js`));
                 await tr.runAsync();
                 const detail = `\nSTDOUT: ${tr.stdout}\nSTDERR: ${tr.stderr}`;
-                if (row.outcome === 'failure') {
+                if (row.failsWith) {
+                    const reason = row.failsWith;
                     assert.ok(tr.failed, `task should have failed (${row.fixture})${detail}`);
-                    assert.ok(tr.errorIssues.length > 0, `should have an error issue (${row.fixture})${detail}`);
+                    assert.ok(tr.errorIssues.some((e) => e.includes(reason)), `should fail with "${reason}" (${row.fixture})${detail}`);
                 } else {
                     assert.ok(tr.succeeded, `task should have succeeded (${row.fixture})${detail}`);
                     assert.strictEqual(tr.errorIssues.length, 0, `should have no errors (${row.fixture})${detail}`);

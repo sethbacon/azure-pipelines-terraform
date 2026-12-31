@@ -8,6 +8,16 @@ import tasks = require('azure-pipelines-task-lib/task');
 export const RESOURCE_ADDRESS_RE = /^[a-zA-Z_][\w\-]*(\[[^\]]+\])?(\.[a-zA-Z_][\w\-]*(\[[^\]]+\])?)*$/;
 
 /**
+ * Refuses a value that Terraform would read as an option. The value often comes from a
+ * branch name or a queue-time parameter, which must not be able to add one (CWE-88).
+ */
+export function assertNotAnOption(inputName: string, value: string): void {
+    if (value.startsWith('-')) {
+        throw new Error(`Invalid ${inputName} '${value}': it must not begin with '-', because Terraform would read it as an option`);
+    }
+}
+
+/**
  * Splits a multi-line task input into trimmed, non-empty lines -- the common
  * core of this task's several multi-line-input parsers (var-file paths, target
  * addresses, -var tokens, -backend-config args). Each line is kept whole (never

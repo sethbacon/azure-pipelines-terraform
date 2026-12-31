@@ -1,14 +1,13 @@
 import tl = require('azure-pipelines-task-lib');
 import fs = require('fs');
-import { execFileSync } from 'child_process';
 import { TerraformCommandHandlerAzureRM } from '../../src/azure-terraform-command-handler';
-import { cleanupScratchFixture, realTerraformInit } from './smoke-helpers';
+import { cleanupScratchFixture, realTerraform, realTerraformInit } from './smoke-helpers';
 
 async function run(): Promise<void> {
     const workingDirectory = tl.getInput('workingDirectory')!;
     try {
         realTerraformInit(workingDirectory);
-        execFileSync('terraform', ['apply', '-auto-approve', '-no-color'], { cwd: workingDirectory, stdio: 'pipe' });
+        realTerraform(workingDirectory, ['apply', '-auto-approve', '-no-color']);
 
         const handler = new TerraformCommandHandlerAzureRM();
         const response = await handler.output();

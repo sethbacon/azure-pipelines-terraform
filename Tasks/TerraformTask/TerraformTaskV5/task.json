@@ -188,7 +188,7 @@
             "label": "Command timeout (minutes)",
             "defaultValue": "0",
             "required": false,
-            "helpMarkDown": "Maximum wall-clock time, in minutes, to wait for the terraform/az CLI to finish before it is killed and the step fails. Guards against a hung or deadlocked subprocess (e.g. a stalled provider plugin, an unreachable state backend, or an `az login` that never returns) blocking the job indefinitely. Set to 0 (the default) to disable and rely solely on the pipeline/agent's own job timeout."
+            "helpMarkDown": "Maximum wall-clock time, in minutes, to wait for the terraform/az CLI to finish before it is stopped and the step fails. Terraform is interrupted first and has 2 minutes to save the state and release the lock before it is killed; on a Windows agent it is killed at once. Guards against a hung or deadlocked subprocess (e.g. a stalled provider plugin, an unreachable state backend, or an `az login` that never returns) blocking the job indefinitely. Set to 0 (the default) to disable and rely solely on the pipeline/agent's own job timeout."
         },
         {
             "name": "allowTerraformLoggingCommands",
@@ -1158,7 +1158,7 @@
             "type": "multiLine",
             "label": "Backend configuration (key=value pairs)",
             "required": false,
-            "helpMarkDown": "One backend-config argument per line in key=value format. Each line is passed as a separate -backend-config flag to terraform init. Lines starting with # are ignored as comments.\n\nExamples:\n  HTTP backend:   address=https://my-server/state\n  PostgreSQL:     conn_str=postgres://user:pass@host/db?sslmode=disable",
+            "helpMarkDown": "One backend-config argument per line in key=value format. Each line is passed as a separate -backend-config flag to terraform init. Lines starting with # are ignored as comments.\n\nDo not put anything confidential here: the values are visible on the command line, and Terraform saves them in .terraform/terraform.tfstate and in plan files. Set the environment variables of the backend for that, for example PG_CONN_STR.\n\nExamples:\n  HTTP backend:   address=https://my-server/state\n  PostgreSQL:     schema_name=network",
             "groupName": "backendGeneric"
         },
         {
@@ -1439,7 +1439,8 @@
         "StatePulledToConsole": "'statePullToConsole' is set: the complete state, with every sensitive value in clear text, is written to the log, where everyone who can read this pipeline run can read it.",
         "StatePulledToFile": "The state was written to a file that only the agent's user can read, not to the log, because it holds sensitive values in clear text. Later steps of this job find the file through the output variable 'stateFilePath'.",
         "TerraformStatePullFailed": "terraform state pull failed with exit code %s.",
-        "TerraformCommandTimedOut": "Terraform command timed out after %d minute(s) and was terminated. Increase 'commandTimeoutMinutes' if this operation is expected to take longer.",
+        "TerraformCommandTimedOut": "Terraform command timed out after %d minute(s) and was stopped. Increase 'commandTimeoutMinutes' if this operation is expected to take longer.",
+        "TerraformKilled": "It was killed before it could finish its work: the state can still be locked, and changes that were already made can be missing from it. Check both before the next run. The command 'forceunlock' releases a lock.",
         "TerraformAzLoginTimedOut": "'az login'/'az account set' timed out after %d minute(s) and was terminated. This call is expected to complete quickly; a hang usually indicates the Azure CLI is unresponsive or an identity/metadata endpoint (e.g. for managed identity) is unreachable.",
         "TerraformFmtNotFormatted": "%d file(s) are not correctly formatted; run terraform fmt",
         "TerraformFmtFailed": "Terraform fmt failed with exit code %s",

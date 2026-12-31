@@ -5,6 +5,7 @@ import os = require('os');
 import { randomUUID } from 'crypto';
 import { summarize, moduleCallsPlan, Plan, Result } from '@4cloudguru/terraform-drift-contract';
 import { postJsonWithRetry, truncateBody, resolveRejectUnauthorized, resolveFailOnCallbackError, assertRejectUnauthorizedNotAgainstPublicHost } from './callback';
+import { HttpPreflightError, HttpResponse } from './https-client';
 import { writeSarif } from './sarif';
 import { isWithinWorkingDirectory } from './path-containment';
 import { withResourceChanges } from './plan-document';
@@ -263,23 +264,33 @@ async function run(): Promise<void> {
                 await assertRejectUnauthorizedNotAgainstPublicHost(callbackUrl);
                 tasks.warning(tasks.loc('RejectUnauthorizedDisabled'));
             }
-            const resp = await postJsonWithRetry(
-                callbackUrl,
-                { 'X-TSM-Callback-Token': callbackToken },
-                JSON.stringify(body),
-                rejectUnauthorized,
-                undefined,
-                { log: (message) => tasks.warning(message) },
-            );
-            if (resp.status < 200 || resp.status >= 300) {
-                // Fail-secure: an absent/blank failOnCallbackError preserves the task's
-                // original behavior (fail); only an explicit "false" makes this non-fatal
-                // (see resolveFailOnCallbackError).
-                if (resolveFailOnCallbackError(tasks.getInput('failOnCallbackError', false))) {
+            // Fail-secure: an absent/blank failOnCallbackError preserves the task's
+            // original behavior (fail); only an explicit "false" makes this non-fatal
+            // (see resolveFailOnCallbackError).
+            const failOnCallbackError = resolveFailOnCallbackError(tasks.getInput('failOnCallbackError', false));
+            let resp: HttpResponse | undefined;
+            try {
+                resp = await postJsonWithRetry(
+                    callbackUrl,
+                    { 'X-TSM-Callback-Token': callbackToken },
+                    JSON.stringify(body),
+                    rejectUnauthorized,
+                    undefined,
+                    { log: (message) => tasks.warning(message) },
+                );
+            } catch (error) {
+                // A wrong URL or proxy setting never works, so it fails the task either way.
+                if (error instanceof HttpPreflightError) throw error;
+                const reason = error instanceof Error ? error.message : String(error);
+                if (failOnCallbackError) throw new Error(tasks.loc('DriftCallbackNoAnswer', reason));
+                tasks.warning(tasks.loc('DriftCallbackNoAnswerNonFatal', reason));
+            }
+            if (resp && (resp.status < 200 || resp.status >= 300)) {
+                if (failOnCallbackError) {
                     throw new Error(tasks.loc('DriftCallbackFailed', resp.status, truncateBody(resp.body)));
                 }
                 tasks.warning(tasks.loc('DriftCallbackNonFatal', resp.status, truncateBody(resp.body)));
-            } else {
+            } else if (resp) {
                 console.log(tasks.loc('DriftPostedToTsm', resp.status));
             }
         } else if (callbackUrl || callbackToken) {

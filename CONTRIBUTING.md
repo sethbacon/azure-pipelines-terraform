@@ -219,7 +219,7 @@ cd Tasks/TerraformTask/TerraformTaskV5
 npm run test:smoke
 ```
 
-This compiles the task and runs `mocha --timeout 60000 --require ts-node/register Tests/SmokeL0.ts` against a real `terraform` binary (1.15.7 in CI) on a local backend — no cloud, no mocking. It requires `terraform` on `PATH`. In CI this runs as its own required gate, **`Build and Test V5 Smoke`** (`ubuntu-latest` and `windows-2025`), kept separate from the mock `npm test` job so that one stays terraform-free. See [docs/initiatives/smoke-fuzz-testing-plan.md](docs/initiatives/smoke-fuzz-testing-plan.md) for the harness's design and the still-planned property/fuzz test layer.
+This compiles the task and runs `mocha --timeout 60000 --require ts-node/register Tests/SmokeL0.ts` against a real `terraform` binary (1.15.7 in CI) on a local backend — no cloud, no mocking. It requires `terraform` on `PATH`; with `SMOKE_BINARY=tofu` it runs OpenTofu instead (1.13.12 in CI). Every scenario also checks that the fixture's sensitive value reaches neither the log nor a published digest. In CI this runs as its own required gate, **`Build and Test V5 Smoke`** (on `ubuntu-latest` and `windows-2025`, with both binaries), kept separate from the mock `npm test` job so that one stays terraform-free. See [docs/initiatives/smoke-fuzz-testing-plan.md](docs/initiatives/smoke-fuzz-testing-plan.md) for the harness's design and the still-planned property/fuzz test layer.
 
 ### TerraformInstallerV1
 

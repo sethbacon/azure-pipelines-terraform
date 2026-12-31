@@ -164,7 +164,7 @@ At runtime, the task:
 7. GCP validates the OIDC token signature and attribute conditions
 8. GCP issues a short-lived access token for the service account
 
-The access token is valid for 1 hour, which is sufficient for any Terraform operation.
+The access token is valid for one hour. When it ends, the provider reads the token file again and exchanges it for a new one. The Azure DevOps token itself is valid for minutes, so the task writes a new one to the file every 4 minutes until the command ends, and an operation can take longer than an hour.
 
 > **Audience scoping:** the task mints the same Azure DevOps OIDC token (ADO's default `api://AzureADTokenExchange` audience) for every cloud — it does not set a per-cloud custom audience or TTL, and cannot: the Azure DevOps OIDC request API does not expose per-exchange audience selection. The provider's `--allowed-audiences` and the `sub` attribute condition (Step 3) are therefore the security boundary: they **must** pin the audience and the exact service-connection `sub` so that only this org/project/service connection can impersonate the service account. This is an operator responsibility, not something the task enforces on your behalf.
 
@@ -183,8 +183,8 @@ The access token is valid for 1 hour, which is sufficient for any Terraform oper
 ### "Invalid JWT: Token must be a short-lived token"
 
 - The OIDC token has expired. It is short-lived — minutes, not hours; Azure DevOps chooses the exact lifetime and has shortened it before, so do not plan against a specific figure.
-- The task fetches the token once, at the start of the command, and never refetches or refreshes it (`src/id-token-generator.ts` has no expiry or refresh path), so a long delay between token acquisition and the Terraform operation, or a very long-running operation, can outlive it.
-- This should not happen in normal pipeline execution; if it does, check for delays in the pipeline before the Terraform step.
+- The task replaces the token in the file every 4 minutes while the command runs. If it cannot get a new one, the step log has the warning `Could not renew the sign-in token of the service connection`, with the reason.
+- Without that warning, check that the clock of the agent is synchronized.
 
 ### Pool or provider not found
 

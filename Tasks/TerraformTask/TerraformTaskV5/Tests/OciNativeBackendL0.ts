@@ -300,4 +300,65 @@ describe('OCI native Object Storage backend (#1304)', function () {
             provider.cleanupTempFiles();
         });
     });
+
+    /**
+     * On Windows the case of an environment name does not count, so the provider also reads
+     * what is set here for the backend. Emulated by giving the provider pass the upper-case
+     * names. Which value the provider takes was measured on provider 9.12.1: TF_VAR_<name>
+     * first, then OCI_<NAME>, and an API key also when a security token does not work (#1392).
+     */
+    describe('on Windows, where the provider reads the backend\'s variables too (#1392)', () => {
+        const SETTINGS = ['auth', 'tenancy_ocid', 'user_ocid', 'fingerprint', 'private_key_path', 'region', 'config_file_profile'];
+        const upper = SETTINGS.map(name => `OCI_${name.toUpperCase()}`);
+        const keyInput = { environmentServiceNameOCI: 'OCI-Provider', provider: 'oci' };
+        const wifInput = {
+            ...keyInput, environmentAuthSchemeOCI: 'WorkloadIdentityFederation', ociWifTenancyOcid: 'ocid1.tenancy.oc1..dummy',
+            ociWifRegion: 'uk-london-1', ociWifIdentityDomainUrl: WIF_DOMAIN, ociWifClientId: 'provider-client-id',
+        };
+        afterEach(() => { for (const name of upper) delete process.env[name]; });
+
+        async function signIn(backendWif: boolean, providerInput: Record<string, string>) {
+            if (backendWif) useBackendWif();
+            endpoints['OCI-Provider'].region = 'uk-london-1';
+            Object.assign(inputs, providerInput);
+            const handlers = [new TerraformCommandHandlerOCI(), new TerraformCommandHandlerOCI()];
+            await handlers[0].configureBackendCredentials();
+            for (const name of SETTINGS) {
+                const value = process.env[`OCI_${name}`];
+                if (value !== undefined) process.env[`OCI_${name.toUpperCase()}`] = value;
+            }
+            await handlers[1].handleProvider(new TerraformAuthorizationCommandInitializer('plan', 'DummyWorkingDirectory', 'OCI-Provider'));
+            const seen = Object.fromEntries(SETTINGS.map(name =>
+                [name, process.env[`TF_VAR_${name}`] ?? process.env[`OCI_${name.toUpperCase()}`]]));
+            return { seen, backendKey: process.env['OCI_private_key_path'], cleanup: () => handlers.forEach(h => h.cleanupTempFiles()) };
+        }
+
+        for (const backendWif of [false, true]) {
+            const backend = backendWif ? 'federated' : 'API key';
+            it(`a provider with an API key keeps its own identity beside a ${backend} backend`, async () => {
+                const { seen, backendKey, cleanup } = await signIn(backendWif, keyInput);
+                assert.strictEqual(seen.auth, 'ApiKey');
+                assert.strictEqual(seen.user_ocid, 'ocid1.user.oc1..provider');
+                assert.strictEqual(seen.region, 'uk-london-1');
+                assert.ok(seen.private_key_path && seen.private_key_path !== backendKey);
+                cleanup();
+            });
+
+            it(`a federated provider keeps its own identity beside a ${backend} backend, and never has the backend's key to fall back on`, async () => {
+                const { seen, backendKey, cleanup } = await signIn(backendWif, wifInput);
+                assert.strictEqual(seen.auth, 'SecurityToken');
+                assert.strictEqual(seen.config_file_profile, 'DEFAULT');
+                assert.strictEqual(seen.region, 'uk-london-1');
+                if (backendWif) {
+                    assert.strictEqual(seen.private_key_path, undefined);
+                } else {
+                    const profile = fs.readFileSync(path.join(process.env['TF_HOME_OVERRIDE']!, '.oci', 'config'), 'utf8');
+                    assert.ok(backendKey);
+                    assert.ok(profile.includes(`key_file=${seen.private_key_path}\n`), 'the key must be the one of the session');
+                    assert.ok(profile.includes(`fingerprint=${seen.fingerprint}\n`));
+                }
+                cleanup();
+            });
+        }
+    });
 });

@@ -236,6 +236,17 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Build release
         run: npm run build:release
+      # The CI jobs run each task with its development dependencies installed. Only
+      # this tree is pruned to what ships, so only here does a package that a task
+      # needs but declares for development alone fail to load. It runs from a copy
+      # outside the repository, whose own node_modules would stand in for the
+      # missing package.
+      - name: Verify every packaged task loads
+        run: |
+          cp -r build/Tasks "$RUNNER_TEMP/packaged"
+          for task in "$RUNNER_TEMP"/packaged/*/*/; do
+            node scripts/smoke-compiled-task.js "$task"
+          done
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

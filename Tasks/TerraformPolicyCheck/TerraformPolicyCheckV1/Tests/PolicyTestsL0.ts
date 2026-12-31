@@ -229,6 +229,13 @@ describe('mode test, Terraform Policy: where the policies and tests are', functi
         });
     }
 
+    it('refuses a link to a directory outside the policy source (#1394)', () => {
+        const source = path.join(root, 'policies');
+        fs.symlinkSync(path.join(root, 'tests'), path.join(source, 'tests'), 'junction');
+        inputs.tfpolicyPoliciesDir = '.';
+        assert.throws(() => resolveTfpolicyDirs(source), /tfpolicyTestsDir 'tests' points outside the policy source/);
+    });
+
     it('refuses a directory that does not exist', () => {
         inputs.tfpolicyTestsDir = 'test';
         assert.throws(() => resolveTfpolicyDirs(root), /tfpolicyTestsDir 'test' does not exist/);

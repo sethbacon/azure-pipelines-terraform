@@ -26,7 +26,7 @@
             "label": "Mirror URL",
             "defaultValue": "",
             "required": true,
-            "helpMarkDown": "Base URL of the network mirror for provider downloads. Must use HTTPS. Example: https://registry.example.com/terraform/providers"
+            "helpMarkDown": "Base URL of the network mirror for provider downloads. Must use HTTPS. Example: https://registry.example.com/terraform/providers\n\nTerraform does not check a provider's publisher signature when a mirror serves it. Only the hashes in a committed `.terraform.lock.hcl` then protect against a modified provider: record them for every agent platform, and set `lockfileReadonly` on the init step."
         },
         {
             "name": "allowDirectFallback",
