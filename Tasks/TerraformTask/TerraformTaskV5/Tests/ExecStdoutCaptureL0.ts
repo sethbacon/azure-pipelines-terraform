@@ -1,7 +1,9 @@
 import * as assert from 'assert';
 import { EventEmitter } from 'events';
+import tasks = require('azure-pipelines-task-lib/task');
 import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import { BaseTerraformCommandHandler, MAX_CAPTURED_STDOUT_BYTES } from '../src/base-terraform-command-handler';
+import { OutputTooLargeError } from '../src/command-executor';
 import { TerraformAuthorizationCommandInitializer } from '../src/terraform-commands';
 
 /**
@@ -72,18 +74,36 @@ describe('execWithStdoutCapture — bounded stdout capture (#632)', function () 
         assert.strictEqual(fake.killed, false, 'the child must not be killed on the normal path');
     });
 
-    it('kills the child and throws when stdout exceeds the cap, without returning truncated output', async () => {
+    it('lets the command finish and then throws when stdout exceeds the cap, without returning truncated output', async () => {
         const fake = new FakeTool([
             { stream: 'stdout', data: 'aaaaaa' }, // 6 bytes — under the 10-byte cap
             { stream: 'stdout', data: 'bbbbbb' }, // total 12 — breaches the cap
             { stream: 'stdout', data: 'cccccc' }, // dropped: already in overflow
-        ], 0);
+            { stream: 'stderr', data: 'a warning' },
+        ], 3);
         await assert.rejects(
             () => new TestHandler().capture(asTool(fake), {} as IExecOptions, 10),
-            /more than 10 bytes on stdout/,
+            { code: 3, stderr: 'a warning', message: /exit code 3, but printed more than 10 bytes on stdout/ },
         );
-        assert.strictEqual(fake.killed, true, 'the child process must be killed on breach');
-        assert.strictEqual(fake.killSignal, 'SIGKILL');
+        // Stopped halfway, an apply leaves a locked state and a half-changed environment (#1395).
+        assert.strictEqual(fake.killed, false);
+    });
+
+    it('goes on echoing complete lines past the cap, but never holds more than the cap of one line', async () => {
+        const fake = new FakeTool([
+            { stream: 'stdout', data: 'one\ntwo\nthree\nfo' },
+            { stream: 'stdout', data: 'ur\n' },
+            { stream: 'stdout', data: 'x'.repeat(11) },
+            { stream: 'stdout', data: 'y\nfive' },
+        ], 0);
+        const lines: string[] = [];
+        await assert.rejects(() => new TestHandler().capture(asTool(fake), {} as IExecOptions, 10, line => lines.push(line)), /more than 10 bytes/);
+        assert.deepStrictEqual(lines, ['one', 'two', 'three', 'four', 'y', 'five']);
+    });
+
+    it('reports a failed command as such, not the size of its output', async () => {
+        const fake = new FakeTool([{ stream: 'stdout', data: 'x'.repeat(11) }], 1, new Error('failed with exit code 1'));
+        await assert.rejects(() => new TestHandler().capture(asTool(fake), {} as IExecOptions, 10), { message: 'failed with exit code 1' });
     });
 
     it('bounds stderr too but does not fail the call (stderr is diagnostic)', async () => {
@@ -160,19 +180,6 @@ describe('execWithStdoutCapture — forced-silent capture (#492) and stderr surf
             () => new TestHandler().capture(asTool(fake), {} as IExecOptions),
             /failed with exit code 1$/,
         );
-    });
-
-    it('reports the overflow (not the generic rejection) when the kill makes exec reject', async () => {
-        const fake = new FakeTool(
-            [{ stream: 'stdout', data: 'aaaaaaaaaaaa' }], // 12 bytes — breaches the 10-byte cap
-            1,
-            new Error("The process 'terraform' was killed"),
-        );
-        await assert.rejects(
-            () => new TestHandler().capture(asTool(fake), {} as IExecOptions, 10),
-            /more than 10 bytes on stdout/,
-        );
-        assert.strictEqual(fake.killed, true);
     });
 });
 
@@ -252,19 +259,6 @@ describe('execWithStdoutCapture — live per-line echo (#1189)', function () {
         assert.deepStrictEqual(seen, ['last gasp']);
     });
 
-    it('stops echoing once the overflow guard trips', async () => {
-        const seen: string[] = [];
-        const fake = new FakeTool([
-            { stream: 'stdout', data: 'ok\n' },     // 3 bytes — under the 10-byte cap
-            { stream: 'stdout', data: 'overflowing\n' }, // breaches
-        ], 0);
-        await assert.rejects(
-            () => new TestHandler().capture(asTool(fake), {} as IExecOptions, 10, line => seen.push(line)),
-            /more than 10 bytes on stdout/,
-        );
-        assert.deepStrictEqual(seen, ['ok'], 'nothing past the breach may be echoed');
-    });
-
     it('echoes nothing at all when no callback is supplied (#492 default)', async () => {
         // The silent default is what keeps `output -json` / `show -json` captures
         // off the console; only a deliberate opt-in changes that.
@@ -272,5 +266,42 @@ describe('execWithStdoutCapture — live per-line echo (#1189)', function () {
         const result = await new TestHandler().capture(asTool(fake), {} as IExecOptions);
         assert.strictEqual(fake.lastExecOptions?.silent, true);
         assert.strictEqual(result.stdout, '{"db_password":"hunter2"}\n');
+    });
+});
+
+/** The apply is over by then, so its own exit code decides, not the summary that cannot be made (#1395). */
+describe('apply whose output is too large for its summary (#1395)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- monkeypatch the shared task-lib module
+    const t = tasks as any;
+    const original = { getInput: t.getInput, warning: t.warning, debug: t.debug, loc: t.loc };
+    let warnings: string[];
+    beforeEach(() => {
+        warnings = [];
+        t.getInput = (name: string) => ({ provider: 'aws', publishApplyResults: 'production' } as Record<string, string>)[name];
+        t.warning = (message: string) => { warnings.push(message); };
+        t.debug = () => { /* silence */ };
+        t.loc = (key: string) => key;
+    });
+    afterEach(() => { Object.assign(t, original); });
+
+    function apply(exitCode: number): Promise<number> {
+        const handler = new TestHandler();
+        const runner = { arg: () => runner, line: () => runner };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the tool itself is not under test
+        const internals = handler as any;
+        internals.terraformToolHandler = { createToolRunner: () => runner };
+        internals.warnIfMultipleProviders = async () => { /* no-op */ };
+        internals.commandExecutor.execWithStdoutCapture = async () => { throw new OutputTooLargeError(exitCode, 'the cause', 10); };
+        return handler.apply();
+    }
+
+    it('succeeds with a warning when the apply succeeded', async () => {
+        assert.strictEqual(await apply(0), 0);
+        assert.strictEqual(warnings.length, 1);
+        assert.match(warnings[0], /No summary of this apply is published: .*exit code 0/);
+    });
+
+    it('fails with the error of the apply when that failed', async () => {
+        await assert.rejects(apply(1), { message: 'TerraformApplyFailed\nthe cause' });
     });
 });

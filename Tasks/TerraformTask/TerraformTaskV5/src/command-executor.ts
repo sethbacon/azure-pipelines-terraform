@@ -1,7 +1,7 @@
 import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import tasks = require('azure-pipelines-task-lib/task');
 import { terraformLoggingCommandsAllowed } from './logging-commands';
-import { startInterruptible } from './cancellation';
+import { interrupt, startInterruptible } from './cancellation';
 
 /**
  * Upper bound on the terraform stdout buffered in memory by a single
@@ -14,8 +14,9 @@ import { startInterruptible } from './cancellation';
  * generous relative to the digest pipeline's own 12 MB hard / 16 MB tab-parse
  * ceilings — a real large-estate `show -json` legitimately exceeds those before
  * redaction — but bounded so a runaway can't exhaust a shared agent. On breach
- * the child is killed and the call throws; the raw output is never silently
- * truncated into a parsed digest.
+ * the buffer is dropped and the call throws once the command has ended; the raw
+ * output is never silently truncated into a parsed digest. The command itself is
+ * left alone: stopped halfway, an apply leaves a half-changed environment behind.
  */
 export const MAX_CAPTURED_STDOUT_BYTES = 100 * 1024 * 1024; // 100 MB
 
@@ -29,6 +30,28 @@ export const MAX_CAPTURED_STDOUT_BYTES = 100 * 1024 * 1024; // 100 MB
  * message is built.
  */
 export const MAX_CAPTURED_MESSAGE_BYTES = 64 * 1024; // 64 KiB
+
+/** How long a command has to end after the interrupt at its deadline, before it is killed. */
+export const STOP_GRACE_MS = 2 * 60_000;
+
+/** The output of a command that has ended was more than {@link MAX_CAPTURED_STDOUT_BYTES}. */
+export class OutputTooLargeError extends Error {
+    constructor(readonly code: number, readonly stderr: string, maxStdoutBytes: number) {
+        super(`terraform ended with exit code ${code}, but printed more than ${maxStdoutBytes} bytes on stdout, which is more than the task reads into memory ` +
+            `(an extremely large plan/state, or a misbehaving provider). Narrow the operation (e.g. with -target) if the size is legitimate.`);
+    }
+}
+
+/** Resolves to true when the promise has settled within the time, else to false. */
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), ms); });
+    try {
+        return await Promise.race([promise.then(() => true, () => true), limit]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 /**
  * Runs a ToolRunner and turns the result into either output or an error.
@@ -88,14 +111,14 @@ export class CommandExecutor {
      * wall-clock time -- so a stalled provider plugin or a network partition
      * to a remote state backend/lock service blocks the job indefinitely with
      * no task-level diagnostic, relying solely on the ADO job-level timeout
-     * (unbounded by default on a self-hosted agent). Mirrors the Promise.race +
-     * killChildProcess pattern already shipped in
-     * TerraformPolicyCheckV1/TerraformDocsV1's exec-timeout.ts, kept as a
-     * TaskV5-local method (not a shared-module copy) -- every TaskV5 call site
+     * (unbounded by default on a self-hosted agent). Every TaskV5 call site
      * funnels through this ONE method or {@link execWithStdoutCapture} (which
-     * itself delegates here), so there is no second implementation to keep
-     * byte-identical across a shared-module family the way the
-     * single-call-site docs/policy tasks need.
+     * itself delegates here).
+     *
+     * At the deadline the command is interrupted first and killed only when it has
+     * not ended after `graceMs`: a killed terraform leaves the state locked, without
+     * the changes that it had not saved yet, and its providers running (#1395). On
+     * Windows a process cannot be interrupted from outside, so it ends at once.
      *
      * Two ways to get a deadline:
      *  - `explicitTimeoutMs` + `explicitTimeoutMessage`: an ALWAYS-ON bound the
@@ -109,7 +132,7 @@ export class CommandExecutor {
      *  - Omitted (every pre-existing call site, the main terraform command
      *    path): falls back to the `commandTimeoutMinutes` input. When that is
      *    unset/0/invalid (the default), this calls `tool.execAsync` as it is
-     *    -- no timer, no Promise.race -- so the deadline adds nothing to a
+     *    -- no timer -- so the deadline adds nothing to a
      *    call site that never asked for one.
      *
      * Either way the options pass through {@link withLoggingCommandFilter}
@@ -122,6 +145,8 @@ export class CommandExecutor {
         options: IExecOptions,
         explicitTimeoutMs?: number,
         explicitTimeoutMessage?: string,
+        // Overridable ONLY so tests need not wait for minutes.
+        graceMs: number = STOP_GRACE_MS,
     ): Promise<number> {
         const execOptions = this.withLoggingCommandFilter(options);
         let timeoutMs: number;
@@ -137,23 +162,15 @@ export class CommandExecutor {
             timeoutMs = minutes * 60_000;
             timeoutMessage = tasks.loc('TerraformCommandTimedOut', minutes);
         }
-        let timer: NodeJS.Timeout | undefined;
-        const deadline = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-                try { tool.killChildProcess('SIGKILL'); } catch { /* best-effort: child may already be gone */ }
-                reject(new Error(timeoutMessage));
-            }, timeoutMs);
-        });
         const exec = startInterruptible(tool, () => tool.execAsync(execOptions));
-        // Swallow a late rejection from the killed child once the deadline has
-        // already won the race below -- otherwise it surfaces as an unhandled
-        // promise rejection.
-        exec.catch(() => { /* intentionally ignored */ });
-        try {
-            return await Promise.race([exec, deadline]);
-        } finally {
-            if (timer) clearTimeout(timer);
-        }
+        if (await settlesWithin(exec, timeoutMs)) return exec;
+
+        interrupt(tool);
+        const stoppedByItself = await settlesWithin(exec, graceMs) && process.platform !== 'win32';
+        if (stoppedByItself) throw new Error(timeoutMessage);
+        tool.killChildProcess('SIGKILL');
+        // An explicit deadline is that of an az call, which has no state.
+        throw new Error(explicitTimeoutMs === undefined ? `${timeoutMessage} ${tasks.loc('TerraformKilled')}` : timeoutMessage);
     }
 
     /**
@@ -228,9 +245,9 @@ export class CommandExecutor {
         // Running byte totals (not stdout.length re-measured per chunk, which would
         // be O(n^2)) so an unbounded plan/state or a runaway provider can't grow
         // the buffer until the task OOMs (#632). On stdout breach we stop
-        // appending, drop the partial buffer, kill the child, and throw *after*
-        // exec resolves -- never returning a silently-truncated string that a
-        // caller would parse into a digest.
+        // appending, drop the partial buffer, and throw *after* the command has
+        // ended -- never returning a silently-truncated string that a caller
+        // would parse into a digest.
         let stdoutBytes = 0;
         let stderrBytes = 0;
         let stdoutOverflow = false;
@@ -248,26 +265,20 @@ export class CommandExecutor {
         };
         // A final line with no trailing newline would otherwise never be echoed.
         const flushPendingLine = (): void => {
-            if (!onStdoutLine || stdoutOverflow || !pendingLine) return;
+            if (!onStdoutLine || !pendingLine) return;
             const line = pendingLine;
             pendingLine = '';
             onStdoutLine(line);
         };
         terraformTool.on('stdout', (data: string | Buffer) => {
-            if (stdoutOverflow) return;
             const chunk = data.toString();
             stdoutBytes += Buffer.byteLength(chunk);
-            if (stdoutBytes > maxStdoutBytes) {
-                stdoutOverflow = true;
-                stdout = '';
-                pendingLine = '';
-                try { terraformTool.killChildProcess('SIGKILL'); } catch { /* best-effort: child may already be gone */ }
-                return;
-            }
-            stdout += chunk;
+            stdoutOverflow = stdoutBytes > maxStdoutBytes;
+            stdout = stdoutOverflow ? '' : stdout + chunk;
             if (!onStdoutLine) return;
             pendingLine += chunk;
             emitCompleteLines();
+            if (pendingLine.length > maxStdoutBytes) pendingLine = '';
         });
         // #613: capture stderr too. When a caller runs with `silent: true` (the
         // structured apply path) the ToolRunner suppresses its own echo of the
@@ -286,11 +297,6 @@ export class CommandExecutor {
             stderr += chunk;
         });
 
-        const overflowError = () => new Error(
-            `terraform emitted more than ${maxStdoutBytes} bytes on stdout; refusing to buffer an unbounded amount into memory ` +
-            `(an extremely large plan/state, or a misbehaving provider). Narrow the operation (e.g. with -target) if the size is legitimate.`,
-        );
-
         // #492 (reopen): `silent` is FORCED here, not left to callers -- a capture
         // primitive must never let the ToolRunner mirror the child's stdout into
         // the build log. Most captures are `terraform output -json` / `show
@@ -305,11 +311,7 @@ export class CommandExecutor {
             code = await this.execWithTimeout(terraformTool, { ...options, silent: true });
         } catch (err) {
             // A caller without ignoreReturnCode reaches here on a non-zero exit
-            // (or spawn failure). If the overflow guard killed the child, report
-            // the overflow -- the generic rejection would mask the real cause.
-            if (stdoutOverflow) {
-                throw overflowError();
-            }
+            // (or spawn failure).
             // A failing command's last line is often the most diagnostic one, so
             // flush it before the rethrow rather than losing it to the failure.
             flushPendingLine();
@@ -324,7 +326,7 @@ export class CommandExecutor {
         flushPendingLine();
 
         if (stdoutOverflow) {
-            throw overflowError();
+            throw new OutputTooLargeError(code, stderr, maxStdoutBytes);
         }
 
         return { code, stdout, stderr };

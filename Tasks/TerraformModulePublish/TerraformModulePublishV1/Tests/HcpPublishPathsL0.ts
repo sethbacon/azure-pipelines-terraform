@@ -478,6 +478,44 @@ describe('hcp publish paths', () => {
             assert.ok(Date.now() - started < 2000, 'must not poll to the 120s deadline');
         });
 
+        describe('a poll that is not answered with 2xx (#1395)', () => {
+            const poll = async (responses: HttpResponse[], timeoutSeconds = 60) => {
+                const { client, calls } = script([mod('branch'), created(), ...responses]);
+                const logs: string[] = [];
+                const waits: number[] = [];
+                const publisher = new hcp.HcpPublisher(
+                    client, { ...base, waitForPublish: true, timeoutSeconds }, message => logs.push(message), archiveOk,
+                    async ms => { waits.push(ms); },
+                );
+                const result = await publisher.publish().catch((error: Error) => error);
+                return { result, logs, waits, polls: calls.length - 2 };
+            };
+            const ready = mod('branch', [['1.0.0', 'ok']]);
+
+            for (const status of [401, 403]) {
+                it(`stops at once at ${status}, because waiting does not give access`, async () => {
+                    const { result, polls } = await poll([{ status, body: '{}' }, ready]);
+                    assert.match(String(result), new RegExp(`HcpPollRefused ${status}|HTTP ${status}`));
+                    assert.strictEqual(polls, 1);
+                });
+            }
+
+            it('logs any other status and goes on', async () => {
+                const { result, logs, waits } = await poll([{ status: 503, body: '' }, { status: 404, body: '' }, ready]);
+                assert.strictEqual((result as { published: boolean }).published, true);
+                assert.deepStrictEqual(waits, [3000, 3000]);
+                assert.strictEqual(logs.filter(line => /HcpPollNonSuccess (503|404)|HTTP (503|404); polling again in 3s/.test(line)).length, 2, logs.join('\n'));
+            });
+
+            it('waits as long as a 429 asks for, but not past the deadline', async () => {
+                const limited = (seconds: string): HttpResponse => ({ status: 429, body: '', headers: { 'retry-after': seconds } });
+                assert.deepStrictEqual((await poll([limited('20'), ready])).waits, [20000]);
+                assert.deepStrictEqual((await poll([limited('1'), ready])).waits, [3000]);
+                const [wait] = (await poll([limited('20'), ready], 10)).waits;
+                assert.ok(wait > 9000 && wait <= 10000, String(wait));
+            });
+        });
+
         it('matches a v-prefixed version input against the normalised stored version', async () => {
             const { client, calls } = script([mod('branch', [['1.0.0', 'ok']])]);
             const result = await new hcp.HcpPublisher(client, { ...base, version: 'v1.0.0' }, noop, archiveOk).publish();

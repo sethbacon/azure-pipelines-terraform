@@ -435,9 +435,10 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
      * Gives Terraform's native `oci` backend one identity, through the variables
      * it reads: `OCI_<attribute>` and, for a security token, a profile in
      * `$OCI_HOME_OVERRIDE/.oci/config` (its only config-path override). Measured on
-     * terraform 1.17.2 against a local capture server (#1304). None of these names
-     * is one the provider pass sets or clears, so a backend identity applied here
-     * survives it.
+     * terraform 1.17.2 against a local capture server (#1304). The provider pass sets
+     * and clears none of these names, so a backend identity applied here survives it.
+     * On Windows, where the case of a name does not count, the provider reads them too:
+     * see handleProviderWIF.
      */
     private async applyObjectStorageCredentials(identity: 'backend' | 'provider', serviceName: string): Promise<void> {
         const scheme = this.resolveAuthScheme(identity === 'backend' ? "backendAuthSchemeOCI" : "environmentAuthSchemeOCI");
@@ -592,6 +593,16 @@ export class TerraformCommandHandlerOCI extends BaseTerraformCommandHandler {
         neutralizeEnvironmentVariables(OCI_COMPETING_CREDENTIAL_ENV, "OCI Workload Identity Federation");
         neutralizeEnvironmentVariables(OCI_API_KEY_TF_VAR_ENV, "OCI Workload Identity Federation");
         neutralizeEnvironmentVariables(OCI_PROVIDER_INLINE_KEY_ENV, "OCI Workload Identity Federation");
+        // When its token stops working, the provider goes on with an API key if it finds one
+        // (measured on provider 9.12.1). OCI_PRIVATE_KEY_PATH can name one of another
+        // identity: the agent's, or on Windows the one that the state backend uses, which
+        // must stay set. TF_VAR_* ranks above it, so the session's own key leaves only a
+        // request that OCI refuses. Set only then: TF_VAR_* also reaches the
+        // configuration's own variables.
+        if (process.env.OCI_PRIVATE_KEY_PATH) {
+            EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_private_key_path", session.privateKeyPath, false, true);
+            EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_fingerprint", session.fingerprint, false, true);
+        }
         EnvironmentVariableHelper.setEnvironmentVariable("TF_HOME_OVERRIDE", home, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_auth", "SecurityToken");
         EnvironmentVariableHelper.setEnvironmentVariable("TF_VAR_config_file_profile", "DEFAULT");

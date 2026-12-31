@@ -189,6 +189,18 @@ outlive it.
 
 **Fix:** Review the trust policy on the IAM role. The `Condition` block must include the correct Azure DevOps issuer URL and service connection ID audience. See [AWS WIF Setup Guide](setup/aws-wif-setup.md).
 
+### AWS — the state bucket is in another region than `awsRegion`
+
+**Symptom:** `init` succeeds, but `plan` or `apply` cannot open the state because the bucket is in
+another region.
+
+**Cause:** Up to version 1.23.2, an `init` with Workload Identity Federation did not save
+`backendAWSRegion` in the working directory, so later commands looked for the bucket in the region of
+the provider. `init` now saves it. It cannot add it to a working directory that an earlier version set
+up, because Terraform then stops with "Backend configuration changed", so it warns there instead.
+
+**Fix:** Run `init` once in a clean workspace (delete the `.terraform` directory).
+
 ### GCP — "Error getting access token: identity provider returned an error response"
 
 **Cause:** The Workload Identity Pool/Provider configuration does not match the OIDC token claims.

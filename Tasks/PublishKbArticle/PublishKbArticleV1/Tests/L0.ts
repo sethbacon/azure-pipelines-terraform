@@ -1101,6 +1101,16 @@ describe('client.findOrCreateCategory', () => {
         assert.strictEqual(id, 'retried_cat_id');
     });
 
+    it('#1395: does not repeat the createCategory POST when its answer got lost, because the category can exist', async () => {
+        nock(BASE_URL).get('/api/now/table/kb_category').query(true).reply(200, { result: [] });
+        nock(BASE_URL).post('/api/now/table/kb_category').replyWithError(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
+        const second = nock(BASE_URL).post('/api/now/table/kb_category').reply(201, { result: { sys_id: 'second' } });
+
+        await assert.rejects(client.findOrCreateCategory(INSTANCE, HEADERS, 'kb123', 'Networking'), /socket hang up/);
+        assert.strictEqual(second.isDone(), false);
+        nock.cleanAll();
+    });
+
     // -----------------------------------------------------------------------
     // #524: createCategory response-shape guard
     // -----------------------------------------------------------------------
@@ -2497,6 +2507,18 @@ describe('manifest.appendToManifest', () => {
         manifest.appendToManifest(p, { sys_id: 'a1' });
         assert.deepStrictEqual(JSON.parse(fs.readFileSync(p, 'utf8')), [{ sys_id: 'a1' }]);
     });
+
+    for (const content of ['{"sys_id":"a0"}', '"text"', 'null', '7']) {
+        it(`#1395: recovers from a manifest that holds ${content} instead of a list, and keeps a copy of it`, () => {
+            const dir = tmpDir();
+            const p = nodePath.join(dir, 'kb-manifest.json');
+            fs.writeFileSync(p, content, 'utf8');
+            manifest.appendToManifest(p, { sys_id: 'a1' });
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(p, 'utf8')), [{ sys_id: 'a1' }]);
+            const backups = fs.readdirSync(dir).filter(name => name.endsWith('.bak'));
+            assert.deepStrictEqual(backups.map(name => fs.readFileSync(nodePath.join(dir, name), 'utf8')), [content]);
+        });
+    }
 
     it('#564: surfaces a manifest write failure as a pipeline warning (tasks.warning) without throwing', () => {
         // A path inside a directory that does not exist makes writeFileSync throw

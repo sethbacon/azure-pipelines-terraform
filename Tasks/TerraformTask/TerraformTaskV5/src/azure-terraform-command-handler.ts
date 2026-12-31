@@ -328,7 +328,7 @@ export class TerraformCommandHandlerAzureRM extends BaseTerraformCommandHandler 
                     "--allow-no-subscriptions",
                     "--federated-token", oidcToken]);
 
-                await this.execAzLogin(loginTool);
+                await this.execAz(loginTool, "az login");
                 break;
             }
             case AuthorizationScheme.ServicePrincipal: {
@@ -343,22 +343,30 @@ export class TerraformCommandHandlerAzureRM extends BaseTerraformCommandHandler 
                     "--tenant", tenantId,
                     "--allow-no-subscriptions"]);
 
-                await this.execAzLogin(loginTool);
+                await this.execAz(loginTool, "az login");
                 break;
             }
             case AuthorizationScheme.ManagedServiceIdentity: {
-                const loginTool: ToolRunner = tasks.tool(azPath);
-                const loginArgs = ["login", "--identity"];
                 // A user-assigned identity's client ID, when the connection carries one
                 // (see the matching comment in setCommonVariables) - omitted falls back
                 // to the agent's system-assigned identity, unchanged from before.
                 const msiClientId = getManagedIdentityClientId(serviceConnectionID);
-                if (msiClientId) {
-                    loginArgs.push("--username", msiClientId);
+                const login = (...clientIdArgs: string[]) => {
+                    const loginTool: ToolRunner = tasks.tool(azPath);
+                    loginTool.arg(["login", "--identity", ...clientIdArgs]);
+                    return this.execAz(loginTool, "az login");
+                };
+                if (!msiClientId) {
+                    await login();
+                    break;
                 }
-                loginTool.arg(loginArgs);
-
-                await this.execAzLogin(loginTool);
+                try {
+                    await login("--client-id", msiClientId);
+                } catch (error) {
+                    // Azure CLI 2.69.0 added --client-id, and 2.73.0 stopped accepting the ID as --username.
+                    if (!String(error).includes("unrecognized arguments: --client-id")) throw error;
+                    await login("--username", msiClientId);
+                }
                 break;
             }
         }
@@ -366,12 +374,7 @@ export class TerraformCommandHandlerAzureRM extends BaseTerraformCommandHandler 
         if (subscriptionId) {
             const setTool: ToolRunner = tasks.tool(azPath);
             setTool.arg(["account", "set", "--subscription", subscriptionId]);
-            await this.commandExecutor.execWithTimeout(
-                setTool,
-                <IExecOptions>{ silent: true },
-                AZ_LOGIN_TIMEOUT_MS,
-                tasks.loc("TerraformAzLoginTimedOut", AZ_LOGIN_TIMEOUT_MINUTES),
-            );
+            await this.execAz(setTool, "az account set");
         }
 
         tasks.debug("az login completed successfully.");
@@ -401,20 +404,20 @@ export class TerraformCommandHandlerAzureRM extends BaseTerraformCommandHandler 
     }
 
     /**
-     * Runs an already-argv-built `az login` ToolRunner and throws on a non-zero
-     * exit code. Factored out of runAzLogin's three AuthorizationScheme branches,
-     * which build different login argv but otherwise repeated this exact
-     * exec-and-check sequence verbatim (#732).
+     * Runs an already-argv-built az ToolRunner and throws on a non-zero exit code
+     * (#732). It runs silently, because a login has a credential in its arguments,
+     * so the error carries what az wrote to stderr.
      */
-    private async execAzLogin(loginTool: ToolRunner): Promise<void> {
-        const loginResult = await this.commandExecutor.execWithTimeout(
-            loginTool,
-            <IExecOptions>{ silent: true },
+    private async execAz(tool: ToolRunner, action: string): Promise<void> {
+        const output = this.commandExecutor.captureMessageStreams(tool);
+        const code = await this.commandExecutor.execWithTimeout(
+            tool,
+            <IExecOptions>{ silent: true, ignoreReturnCode: true },
             AZ_LOGIN_TIMEOUT_MS,
             tasks.loc("TerraformAzLoginTimedOut", AZ_LOGIN_TIMEOUT_MINUTES),
         );
-        if (loginResult !== 0) {
-            throw new Error(`az login failed with exit code ${loginResult}`);
+        if (code !== 0) {
+            throw new Error(`${action} failed with exit code ${code}\n${output.stderr()}`.trimEnd());
         }
     }
 
