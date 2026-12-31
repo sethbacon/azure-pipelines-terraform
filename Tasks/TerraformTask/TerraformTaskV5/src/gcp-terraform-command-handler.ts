@@ -3,10 +3,10 @@ import { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import { TerraformAuthorizationCommandInitializer } from './terraform-commands';
 import { BaseTerraformCommandHandler } from './base-terraform-command-handler';
 import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
-import { generateIdToken } from '@4cloudguru/pipeline-task-ado';
 import { normalizePem } from '@4cloudguru/pipeline-task-core';
 import { writeSecretFile } from '@4cloudguru/pipeline-task-ado';
 import { resolveWifTempDir } from './temp-dir';
+import { writeTokenFile } from './token-refresh';
 import {
     assertIdentityValue,
     neutralizeEnvironmentVariables,
@@ -181,11 +181,8 @@ export class TerraformCommandHandlerGCP extends BaseTerraformCommandHandler {
         tokenFilePrefix: string;
         credentialsFilePrefix: string;
     }): Promise<string> {
-        const oidcToken = await generateIdToken(params.serviceConnection);
-        EnvironmentVariableHelper.registerSecret(oidcToken);
-
         const tokenFilePath = path.join(resolveWifTempDir(), `${params.tokenFilePrefix}-${uuidV4()}.jwt`);
-        writeSecretFile(tokenFilePath, oidcToken);
+        await writeTokenFile(params.serviceConnection, tokenFilePath);
         this.trackTempFile(tokenFilePath);
 
         const audience = `//iam.googleapis.com/projects/${params.projectNumber}/locations/global/workloadIdentityPools/${params.poolId}/providers/${params.providerId}`;

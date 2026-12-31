@@ -58,7 +58,7 @@ tr.registerMock('azure-pipelines-tool-lib/tool', {
         throw new Error('downloadTool should not be reached for a download_url host that resolves to a private address');
     },
     extractZip: async () => { throw new Error('extractZip should not be called for OPA'); },
-    cacheDir: async () => '/tmp/opa-cached',
+    cacheFile: async () => '/tmp/opa-cached',
     cleanVersion: (v: string) => v,
     prependPath: () => { }
 });

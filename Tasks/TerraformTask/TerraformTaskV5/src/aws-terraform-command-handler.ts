@@ -3,8 +3,8 @@ import { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import { TerraformAuthorizationCommandInitializer } from './terraform-commands';
 import { BaseTerraformCommandHandler } from './base-terraform-command-handler';
 import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
-import { generateIdToken } from '@4cloudguru/pipeline-task-ado';
-import { writeSecretFile } from '@4cloudguru/pipeline-task-ado';
+import { detectBackend } from './backend-detection';
+import { writeTokenFile } from './token-refresh';
 import { resolveWifTempDir } from './temp-dir';
 import {
     assertIdentityValue,
@@ -96,11 +96,8 @@ export class TerraformCommandHandlerAWS extends BaseTerraformCommandHandler {
         sessionName: string;
         tokenFilePrefix: string;
     }): Promise<void> {
-        const oidcToken = await generateIdToken(params.serviceConnection);
-        EnvironmentVariableHelper.registerSecret(oidcToken);
-
         const tokenFilePath = path.join(resolveWifTempDir(), `${params.tokenFilePrefix}-${uuidV4()}.jwt`);
-        writeSecretFile(tokenFilePath, oidcToken);
+        await writeTokenFile(params.serviceConnection, tokenFilePath);
         this.trackTempFile(tokenFilePath);
 
         // Clear the static keys FIRST: the SDK matches them before the
@@ -133,8 +130,28 @@ export class TerraformCommandHandlerAWS extends BaseTerraformCommandHandler {
     private async setupBackendWIF(backendServiceName: string): Promise<void> {
         this.backendConfig.set('bucket', tasks.getInput("backendAWSBucketName", true)!);
         this.backendConfig.set('key', tasks.getInput("backendAWSKey", true)!);
+        // Saved like the static-key branch does. AWS_REGION alone is gone by the next
+        // command, where the provider's own region takes its place (#1392).
+        if (this.mayAddBackendRegion()) {
+            this.backendConfig.set('region', assertIdentityValue(tasks.getInput("backendAWSRegion", true), "Input 'backendAWSRegion'"));
+        }
 
         await this.applyBackendWifEnvironment(backendServiceName);
+    }
+
+    /**
+     * Not in a working directory whose s3 backend an earlier init set up without a region:
+     * terraform fails with "Backend configuration changed" when a setting is added.
+     */
+    private mayAddBackendRegion(): boolean {
+        const cached = detectBackend(this.getWorkingDirectory());
+        if (cached?.cloud !== 'aws' || cached.configKeys.has('region')) return true;
+        tasks.warning(
+            "The state backend of this working directory was set up by an earlier init that did not save its region, " +
+            "and adding it now would make 'terraform init' fail with 'Backend configuration changed'. Later commands " +
+            "look for the state bucket in the provider's region (awsRegion). To save the region, run this init in a " +
+            "clean workspace (delete the .terraform directory).");
+        return false;
     }
 
     public async handleBackend(terraformToolRunner: ToolRunner): Promise<void> {

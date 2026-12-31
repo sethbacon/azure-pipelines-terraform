@@ -66,8 +66,11 @@ const HASHICORP_AGENTS: ReadonlyMap<string, string> = new Map([
     ["tfpolicy", "tfpolicy"],
 ]);
 
-/** `verified`: the checksum matched. `signed`: that checksum was covered by a valid signature. */
-interface Artifact { path: string; verified: boolean; signed: boolean }
+/**
+ * `verified`: the checksum matched. `signed`: that checksum was covered by a valid signature.
+ * `sha256`: the matching checksum, when the download is the executable itself (OPA).
+ */
+interface Artifact { path: string; verified: boolean; signed: boolean; sha256?: string }
 
 /** Terraform reads the path of its policy engine from this variable. */
 export const TERRAFORM_POLICY_PLUGIN_AGENT = "tfpolicy-plugin";
@@ -129,17 +132,16 @@ export async function downloadPolicyAgent(inputVersion: string): Promise<string>
     if (!cachedToolPath) {
         artifact = await downloadArtifact(agent, downloadSource, version);
 
-        let toolDir: string;
+        const exeName = agent + getExecutableExtension();
         if (isHashicorpAgent(agent)) {
             // HashiCorp agents are distributed as a zip archive.
-            toolDir = await tools.extractZip(artifact.path);
-            removeOtherFiles(toolDir, agent + getExecutableExtension());
+            const toolDir = await tools.extractZip(artifact.path);
+            removeOtherFiles(toolDir, exeName);
+            cachedToolPath = await tools.cacheDir(toolDir, agent, version);
         } else {
-            // OPA is distributed as a single raw binary; place it in its own dir
-            // under the canonical executable name so the tool cache can host it.
-            toolDir = placeBinaryInDir(artifact.path, agent);
+            // OPA is distributed as a single raw binary.
+            cachedToolPath = await tools.cacheFile(artifact.path, exeName, agent, version);
         }
-        cachedToolPath = await tools.cacheDir(toolDir, agent, version);
     } else {
         tasks.setVariable('policyAgentDownloadedFrom', 'cache');
     }
@@ -175,6 +177,16 @@ export async function downloadPolicyAgent(inputVersion: string): Promise<string>
     } else {
         removeCacheIntegrityMarker(cachedToolPath);
         if (artifact?.verified) {
+            const { sha256 } = artifact;
+            if (sha256) {
+                try {
+                    await discardArtifactOnFailure(exePath, () => verifySha256(exePath, sha256), discardLog);
+                } catch (error) {
+                    // Without its executable the cached folder would fail every later job.
+                    fs.rmSync(cachedToolPath, { recursive: true, force: true });
+                    throw error;
+                }
+            }
             await writeCacheIntegrityMarker(cachedToolPath, exePath, { ...requirement, signed: artifact.signed });
         }
     }
@@ -360,7 +372,30 @@ async function downloadOpaOfficial(version: string): Promise<Artifact> {
         return { path: binaryPath, verified: false, signed: false };
     }
     await discardArtifactOnFailure(binaryPath, () => verifySha256(binaryPath, parseFirstSha256(sha256Body, assetName)), discardLog);
-    return { path: binaryPath, verified: true, signed: false };
+    return { path: binaryPath, verified: true, signed: false, sha256: parseFirstSha256(sha256Body, assetName) };
+}
+
+/**
+ * Verifies an archive against the signed SHA256SUMS that the registry advertises for it.
+ * Returns whether the signature was there and valid; it can be absent only without
+ * requireGpgSignature. Both URLs come from the registry, like the download URL.
+ */
+async function verifyRegistrySums(zipPath: string, sumsUrl: string, signatureUrl: string, zipFileName: string, allowedHosts: string[]): Promise<boolean> {
+    let signed = false;
+    await discardArtifactOnFailure(zipPath, async () => {
+        for (const url of [sumsUrl, signatureUrl]) {
+            extractUrlTokenSecrets(url).forEach(secret => tasks.setSecret(secret));
+            if (!url.startsWith('https://')) {
+                throw new Error(tasks.loc("InsecureUrlRejected", redactUrl(url)));
+            }
+            await assertEgressHostAllowed(new URL(url).hostname, allowedHosts, REGISTRY_EGRESS_MESSAGES);
+        }
+        const sums = await fetchText(sumsUrl);
+        signed = await verifyGpgSignature(sums, signatureUrl, getBoolInputDefaultTrue("requireGpgSignature"));
+        // The name holds the requested version, so the signed sums of another version do not match.
+        await verifySha256(zipPath, parseSha256(sums, zipFileName));
+    }, discardLog);
+    return signed;
 }
 
 async function downloadFromRegistry(agent: string, version: string, registryUrl: string, mirrorName: string): Promise<Artifact> {
@@ -379,7 +414,7 @@ async function downloadFromRegistry(agent: string, version: string, registryUrl:
     const allowedHosts = parseAllowedHosts(tasks.getInput("registryAllowedHosts", false));
     await assertEgressHostAllowed(new URL(registryUrl).hostname, allowedHosts, REGISTRY_EGRESS_MESSAGES);
 
-    const data = await fetchJson<{ download_url: string; sha256: string; shasums_url?: string }>(infoUrl);
+    const data = await fetchJson<{ download_url: string; sha256: string; shasums_url?: string; shasums_signature_url?: string }>(infoUrl);
     if (!data.download_url) {
         throw new Error(`Registry API returned invalid response: missing download_url from ${infoUrl}`);
     }
@@ -451,17 +486,24 @@ async function downloadFromRegistry(agent: string, version: string, registryUrl:
         throw reworded(exception, tasks.loc("PolicyAgentDownloadFailed", safeUrl, safeMsg));
     }
 
+    // The registry's own sha256 is only its assertion about the artifact, so the signed
+    // SHA256SUMS of a HashiCorp agent goes first when the registry has it (#1393).
+    if (isHashicorpAgent(agent) && data.shasums_url && data.shasums_signature_url) {
+        const signed = await verifyRegistrySums(filePath, data.shasums_url, data.shasums_signature_url,
+            `${agent}_${version}_${osPlatform}_${arch}.zip`, allowedHosts);
+        if (!signed) tasks.warning(tasks.loc("GpgVerificationSkippedChecksumOnly"));
+        return { path: filePath, verified: true, signed };
+    }
+
     if (data.sha256) {
         await discardArtifactOnFailure(filePath, () => verifySha256(filePath, data.sha256), discardLog);
-        if (isHashicorpAgent(agent)) {
-            // A HashiCorp agent's official and mirror sources verify SHA256SUMS against the
-            // pinned HashiCorp GPG key; this path has no signature verifier at all, and
-            // requireGpgSignature does not apply to it (task.json hides the input via
-            // a UI-only visibleRule). OPA has no GPG anchor on ANY source, so this
-            // disclosure is scoped to Sentinel -- warning OPA users about a signature
-            // they never had would be misleading (#1024).
-            tasks.warning(tasks.loc("RegistryTrustAnchorIsChecksumOnly", infoUrl));
+        if (!isHashicorpAgent(agent)) {
+            return { path: filePath, verified: true, signed: false, sha256: data.sha256 };
         }
+        // OPA has no signature on ANY source, so this disclosure is only for the agents
+        // that HashiCorp signs: warning OPA users about a signature they never had would
+        // be misleading (#1024).
+        tasks.warning(tasks.loc("RegistryTrustAnchorIsChecksumOnly", infoUrl));
         return { path: filePath, verified: true, signed: false };
     } else if (getBoolInputDefaultTrue("requireChecksum")) {
         // Empty sha256 means no local integrity check is possible. Fail closed when
@@ -530,7 +572,7 @@ async function downloadFromMirror(agent: string, version: string, mirrorBaseUrl:
         return { path: binaryPath, verified: false, signed: false };
     }
     await discardArtifactOnFailure(binaryPath, () => verifySha256(binaryPath, parseFirstSha256(sha256Body, assetName)), discardLog);
-    return { path: binaryPath, verified: true, signed: false };
+    return { path: binaryPath, verified: true, signed: false, sha256: parseFirstSha256(sha256Body, assetName) };
 }
 
 async function verifyMirrorChecksum(filePath: string, sha256SumsUrl: string, fileName: string): Promise<{ verified: boolean; signed: boolean }> {
@@ -626,15 +668,6 @@ async function downloadFromMirrorUrl(url: string, fileName: string): Promise<str
         throw reworded(exception, tasks.loc("PolicyAgentDownloadFailed", redactUrlUserInfo(url), exception));
     }
     return destPath;
-}
-
-/** Copies a raw downloaded binary into a fresh directory under its canonical name. */
-function placeBinaryInDir(binaryPath: string, agent: string): string {
-    const destDir = path.join(os.tmpdir(), `${agent}-${uuidV4()}`);
-    fs.mkdirSync(destDir, { recursive: true });
-    const destPath = path.join(destDir, agent + getExecutableExtension());
-    fs.copyFileSync(binaryPath, destPath);
-    return destDir;
 }
 
 // NOTE: the OS/arch/checksum/exec-discovery helpers below are intentionally

@@ -2,7 +2,7 @@ import tmrm = require('azure-pipelines-task-lib/mock-run');
 import path = require('path');
 import os = require('os');
 import fs = require('fs');
-import { resolveRejectUnauthorized } from '../src/callback';
+import { resolveRejectUnauthorized, resolveFailOnCallbackError } from '../src/callback';
 
 const tp = path.join(__dirname, '..', 'src', 'index.js');
 const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
@@ -33,6 +33,7 @@ tr.registerMock('./callback', {
     postJsonWithRetry: async () => ({ status: 200, body: '{}' }),
     truncateBody: (body: string) => body,
     resolveRejectUnauthorized,
+    resolveFailOnCallbackError,
     // This test is about the RejectUnauthorizedDisabled warning firing, not
     // about the public-host guard's own classification logic (covered by
     // dedicated fixtures) -- stub it as an already-legitimate private endpoint.

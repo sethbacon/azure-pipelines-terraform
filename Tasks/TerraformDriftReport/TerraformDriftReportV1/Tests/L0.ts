@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as net from 'net';
+import dns = require('dns');
 import * as https from 'https';
 import tasks = require('azure-pipelines-task-lib/task');
 import { summarize } from '@4cloudguru/terraform-drift-contract';
@@ -264,6 +265,50 @@ describe('TerraformDriftReport callback transport', function () {
             server.close();
         }
     });
+
+    it('postJsonWithRetry does not retry a request whose answer got lost, because the token can be used up (#1395)', async () => {
+        let requestCount = 0;
+        const server = https.createServer({ cert: TLS_CERT, key: TLS_KEY }, (req) => {
+            requestCount++;
+            req.resume().on('end', () => req.socket.destroy());
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        try {
+            const url = `https://127.0.0.1:${(server.address() as net.AddressInfo).port}/drift`;
+            await assert.rejects(
+                postJsonWithRetry(url, { 'X-TSM-Callback-Token': 't' }, '{}', false, undefined, { retries: 2, baseDelayMs: 5 }),
+                /socket hang up|ECONNRESET/,
+            );
+            assert.strictEqual(requestCount, 1);
+        } finally {
+            server.close();
+        }
+    });
+
+    for (const [name, addresses, attempts] of [
+        ['a name that is not found', undefined, 2],
+        ['a host none of whose addresses answers', [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }], 2],
+    ] as const) {
+        it(`postJsonWithRetry retries ${name}`, async () => {
+            const probe = net.createServer();
+            await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+            const port = (probe.address() as net.AddressInfo).port;
+            await new Promise<void>((resolve) => probe.close(() => resolve()));
+            const lookup = dns.lookup;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- replaces an overloaded function
+            (dns as any).lookup = (host: string, _options: unknown, callback: (error: Error | null, found?: unknown) => void) =>
+                (addresses ? callback(null, addresses) : callback(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo' })));
+            const logs: string[] = [];
+            try {
+                await assert.rejects(postJsonWithRetry(
+                    `https://tsm.example.test:${port}/drift`, {}, '{}', true, undefined, { retries: 2, baseDelayMs: 5, log: (m) => logs.push(m) },
+                ));
+            } finally {
+                dns.lookup = lookup;
+            }
+            assert.strictEqual(logs.length, attempts, logs.join('\n'));
+        });
+    }
 
     it('postJsonWithRetry never retries a malformed callbackUrl -- a deterministic pre-flight failure fails identically every attempt (#1033)', async () => {
         // No scheme/authority at all -- new URL() inside createHttpsClient throws
@@ -850,6 +895,30 @@ describe('TerraformDriftReport Test Suite', function () {
             );
         }, tr);
     });
+
+    // Up to version 1.23.2 an unreachable callback failed the task even with failOnCallbackError=false (#1395).
+    for (const [error, failOnCallbackError, succeeds] of [
+        ['no answer', 'false', true],
+        ['no answer', 'true', false],
+        ['preflight', 'false', false],
+    ] as const) {
+        it(`DriftReportCallbackNoAnswer — ${error}, failOnCallbackError=${failOnCallbackError}`, async () => {
+            Object.assign(process.env, { CALLBACK_ERROR: error, FAIL_ON_CALLBACK_ERROR: failOnCallbackError });
+            const tr = new ttm.MockTestRunner(path.join(__dirname, 'DriftReportCallbackNoAnswer.js'));
+            try {
+                await tr.runAsync();
+            } finally {
+                delete process.env.CALLBACK_ERROR;
+                delete process.env.FAIL_ON_CALLBACK_ERROR;
+            }
+            runValidations(() => {
+                assert.strictEqual(tr.succeeded, succeeds);
+                const issues = succeeds ? tr.warningIssues : tr.errorIssues;
+                assert(issues.some(issue => /socket hang up|wrong URL/.test(issue)), 'should say why: ' + issues);
+                assert(tr.stdout.includes('variable=summaryFilePath'), 'the drift result itself is published');
+            }, tr);
+        });
+    }
 
     it('DriftReportCallbackPartial — only callbackUrl set warns and skips the callback', async () => {
         const tr = new ttm.MockTestRunner(path.join(__dirname, 'DriftReportCallbackPartial.js'));

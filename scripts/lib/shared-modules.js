@@ -256,6 +256,17 @@ const FAMILIES = [
         ],
     },
     {
+        // Which program the two tasks run that use an installed tool: the one its
+        // installer verified and recorded goes before a program of that name on PATH.
+        dirs: [
+            'Tasks/TerraformPolicyCheck/TerraformPolicyCheckV1/src',
+            'Tasks/TerraformDocs/TerraformDocsV1/src',
+        ],
+        modules: [
+            'tool-path.ts',
+        ],
+    },
+    {
         // Realpath-based containment guard (`isWithinWorkingDirectory`): resolves
         // symlinks on both sides before comparing, so an in-tree symlink pointing
         // outside the base directory cannot pass a purely lexical prefix check.
