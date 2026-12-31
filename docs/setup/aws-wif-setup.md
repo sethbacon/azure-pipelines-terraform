@@ -82,13 +82,7 @@ The service connection type this task uses (`PTTAWSServiceEndpoint`) is a placeh
 
 Edit the role's trust policy to add a condition that restricts which service connection can assume the role. This prevents other pipelines in your org from using this role.
 
-The OIDC token's `sub` claim contains the service connection ID. To find your service connection ID:
-
-1. Go to **Project Settings** → **Service connections**
-2. Click your AWS service connection
-3. The ID is the GUID in the browser URL
-
-Update the trust policy condition:
+The token's `sub` claim is `sc://<organization>/<project>/<service connection name>`: names, not the GUID of the service connection. Its `aud` claim is always `api://AzureADTokenExchange`. Set both in the trust policy condition:
 
 ```json
 {
