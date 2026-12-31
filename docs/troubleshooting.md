@@ -490,6 +490,14 @@ If the failing step was an `apply` or `destroy`, its changes were made and were 
 checked against the policies. See
 [Terraform Policy](yaml-examples.md#terraform-policy).
 
+### Terraform Enterprise: "Required token could not be found"
+
+Terraform found no token for the host named in the message. The task gives
+`backendHCPToken` to `app.terraform.io`, or to the host in `backendHCPHostname`. Set
+that input to the host in the message, on this step too, not only on `init`. If the
+message names `app.terraform.io` although you use Terraform Enterprise, your
+`backend "remote"` block has no `hostname`; add it there.
+
 ### Terraform Policy: "requires an HCP Terraform or Terraform Enterprise backend"
 
 Terraform's policy engine only runs for an HCP Terraform or Terraform Enterprise

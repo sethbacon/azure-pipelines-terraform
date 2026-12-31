@@ -38,7 +38,7 @@ Runs on **Windows**, **Linux**, and **macOS** agents.
 
 - **Providers**: Azure (AzureRM), AWS, GCP, OCI
 - **Commands**: init, validate, plan, apply, destroy, show, output, workspace, state, fmt, test, get, import, forceunlock, refresh, and custom (any Terraform CLI command)
-- **Backend types**: azurerm, s3, gcs, oci, HCP Terraform Cloud, generic (any backend via config file), local
+- **Backend types**: azurerm, s3, gcs, oci, HCP Terraform and Terraform Enterprise, generic (any backend via config file), local
 - **Workload Identity Federation (OIDC)** for Azure, AWS, GCP, and OCI
 - **Flexible installer**: Download Terraform from HashiCorp releases, a private registry, or a custom mirror with SHA256 verification
 - **Provider network mirroring**: Route provider downloads through a private mirror for air-gapped environments, caching, or compliance
@@ -136,7 +136,7 @@ The `backendType` input on `init` selects the state backend independently of the
 | `s3`         | AWS S3                                                        |
 | `gcs`        | Google Cloud Storage                                          |
 | `oci`        | Oracle Cloud Infrastructure Object Storage (PAR URL)          |
-| `hcp`        | HCP Terraform Cloud (organization + workspace)                |
+| `hcp`        | HCP Terraform or Terraform Enterprise                         |
 | `generic`    | Any backend via `-backend-config` file or key=value arguments |
 | `local`      | Local state file (no remote backend)                          |
 

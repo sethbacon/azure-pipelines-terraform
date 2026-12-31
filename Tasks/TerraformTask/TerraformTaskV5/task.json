@@ -1118,7 +1118,15 @@
             "type": "password",
             "label": "HCP Terraform token",
             "required": true,
-            "helpMarkDown": "API token for HCP Terraform / Terraform Cloud. Generate at app.terraform.io → User Settings → Tokens. This sets the TF_TOKEN_app_terraform_io environment variable.",
+            "helpMarkDown": "API token for HCP Terraform / Terraform Cloud. Generate at app.terraform.io → User Settings → Tokens, or at the same place in your Terraform Enterprise installation. Sets TF_TOKEN_app_terraform_io, or the same variable for the host in backendHCPHostname.",
+            "groupName": "backendHCP"
+        },
+        {
+            "name": "backendHCPHostname",
+            "type": "string",
+            "label": "Terraform Enterprise hostname",
+            "required": false,
+            "helpMarkDown": "Optional. Host name of your Terraform Enterprise installation, such as tfe.example.com, without https:// or a port. If not set, app.terraform.io is used. Sets TF_CLOUD_HOSTNAME, which Terraform uses when the cloud{} block in your .tf files has no hostname. If your .tf files name the host, enter the same one here.",
             "groupName": "backendHCP"
         },
         {
@@ -1436,6 +1444,7 @@
         "TerraformAzLoginTimedOut": "'az login'/'az account set' timed out after %d minute(s) and was terminated. This call is expected to complete quickly; a hang usually indicates the Azure CLI is unresponsive or an identity/metadata endpoint (e.g. for managed identity) is unreachable.",
         "TerraformFmtNotFormatted": "%d file(s) are not correctly formatted; run terraform fmt",
         "TerraformFmtFailed": "Terraform fmt failed with exit code %s",
-        "TerraformTestFailed": "Terraform test failed with exit code %s"
+        "TerraformTestFailed": "Terraform test failed with exit code %s",
+        "InvalidBackendHCPHostname": "backendHCPHostname must be a host name on its own, such as tfe.example.com, without https://, a port or a path; got '%s'."
     }
 }
