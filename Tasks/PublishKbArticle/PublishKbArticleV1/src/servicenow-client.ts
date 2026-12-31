@@ -414,12 +414,12 @@ export async function createCategory(
 
     // Let a genuine HTTP/transport error propagate rather than masking it as
     // "category not created", which would silently drop the intended category.
-    // The get-or-create create itself is naturally idempotent (a retried POST
-    // after a transient failure either creates the category or -- if the first
-    // attempt actually succeeded server-side -- would be caught as a duplicate
-    // on the next findOrCreateCategory search rather than silently failing the
-    // whole publish), so it is retried the same as the mutating calls above.
-    const response = await withRetry(() => snRequest('POST', url, { headers, body: payload }), { log: logRetry });
+    // Retried only when the server answered: after a lost answer the category can exist
+    // already, and nothing searches for it between two attempts. The next run finds it.
+    const response = await withRetry(() => snRequest('POST', url, { headers, body: payload }), {
+        retryError: nonIdempotentCreateRetryError,
+        log: logRetry,
+    });
     assertCategoryResult(response.data.result, categoryName);
     return response.data.result.sys_id || null;
 }

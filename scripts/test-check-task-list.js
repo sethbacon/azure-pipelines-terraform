@@ -53,6 +53,12 @@ function buildRepo(caseDir, opts = {}) {
     const copiedRootFiles = opts.copiedRootFiles || ['overview.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
     const packagedFiles = opts.packagedFiles || ['THIRD_PARTY_NOTICES.md'];
 
+    // README.md, in the real file's shape. Override it to model a section that
+    // is missing or that does not name an input.
+    const readme =
+        opts.readme ||
+        taskDirs.map((t) => `### \`${path.basename(t)}@1\` — A task\n\n| Input | Default |\n| --- | --- |\n| \`first\` | — |\n\nWith \`second\`, more.\n`).join('\n');
+
     fs.mkdirSync(path.join(caseDir, 'scripts', 'lib'), { recursive: true });
     // The script under test plus the shared task-dirs lib it requires, run from
     // inside this synthetic repo.
@@ -65,9 +71,14 @@ function buildRepo(caseDir, opts = {}) {
         fs.mkdirSync(abs, { recursive: true });
         fs.writeFileSync(
             path.join(abs, 'task.json'),
-            JSON.stringify({ id: t, version: { Major: 1, Minor: 0, Patch: 0 } }, null, 2),
+            JSON.stringify(
+                { id: t, name: path.basename(t), version: { Major: 1, Minor: 0, Patch: 0 }, inputs: [{ name: 'first' }, { name: 'second' }] },
+                null,
+                2,
+            ),
         );
     }
+    fs.writeFileSync(path.join(caseDir, 'README.md'), `# Title\n\n${readme}\n## Next\n\n\`second\`\n`);
 
     // azure-devops-extension.json — task contributions naming each dir.
     const contributions = contribDirs.map((t, i) => ({
@@ -350,6 +361,27 @@ try {
             failed = true;
         } else {
             console.log('OK: exits non-zero when the dependabot.yml directories: list is missing a task.');
+        }
+    }
+
+    // --- Cases 13-15: README.md does not name an input in the section of its own
+    // task -> fail, naming the task and the input. Another section that names it,
+    // before or after, does not count, and neither does a missing section. ---
+    for (const [what, betaSection, expected] of [
+        ['does not name an input', '### `BetaV1@1` — A task\n\n| `first` | — |\n', `\`BetaV1@1\`' does not name these inputs: ["second"]`],
+        ['names an input only without backticks', '### `BetaV1@1` — A task\n\n| `first` | second |\n', `\`BetaV1@1\`' does not name these inputs: ["second"]`],
+        ['has no section for a task', '### `BetaV1@2` — A task\n\n| `first` | `second` |\n', "no section '### `BetaV1@1`' for Tasks/Beta/BetaV1"],
+    ]) {
+        const full = (name) => `### \`${name}@1\` — A task\n\n| \`first\` | \`second\` |\n`;
+        const dir = buildRepo(makeCaseDir(), { readme: `${full('AlphaV1')}\n${betaSection}\n${full('GammaV1')}` });
+        const res = runCheck(dir);
+        const out = `${res.stdout}${res.stderr}`;
+        if (res.status === 0 || !out.includes(expected) || (out.match(/FAIL/g) || []).length !== 1) {
+            console.error(`FAIL: check-task-list.js did not flag exactly the README.md section that ${what}.`);
+            console.error(`status=${res.status}`, out);
+            failed = true;
+        } else {
+            console.log(`OK: exits non-zero when README.md ${what}.`);
         }
     }
 } finally {

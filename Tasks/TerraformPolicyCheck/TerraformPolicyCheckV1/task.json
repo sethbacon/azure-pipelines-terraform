@@ -77,7 +77,7 @@
             "label": "Policy agent path",
             "defaultValue": "",
             "required": false,
-            "helpMarkDown": "Optional explicit path to the opa/sentinel binary. Defaults to the binary on the PATH."
+            "helpMarkDown": "Optional explicit path to the opa/sentinel binary. Defaults to the one that PipelinePolicyAgentInstaller installed in this job, else to the binary on the PATH."
         },
         {
             "name": "policySource",

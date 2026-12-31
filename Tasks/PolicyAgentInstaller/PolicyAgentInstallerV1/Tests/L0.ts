@@ -22,6 +22,7 @@ import './UrlSecretRedactionL0';
 import './CacheRecheckL0';
 import './CacheContentsL0';
 import './CacheTrustL0';
+import './RegistrySignatureL0';
 import './FetchErrorsL0';
 
 // Table-driven class test for the egress-authorization defect class
@@ -208,10 +209,10 @@ describe('PolicyAgentInstaller Test Suite', function () {
     expectSuccess('MirrorAllowedHostAccept');
 
     // #1024: Sentinel's official and mirror sources verify SHA256SUMS against the
-    // pinned HashiCorp GPG key; the registry source has no signature verifier at all,
-    // and requireGpgSignature is hidden on this path by a UI-only visibleRule. A
-    // checksum-verified registry install must still disclose that no signature was
-    // verified, not read identically to a GPG-anchored one.
+    // pinned HashiCorp GPG key; a registry may advertise no signature. A
+    // checksum-verified registry install must then disclose that no signature was
+    // verified, not read identically to a GPG-anchored one (RegistrySignatureL0.ts
+    // covers a registry that does advertise it).
     it('registry sentinel: should warn that the trust anchor is checksum-only even when the checksum verifies (#1024)', async () => {
         const tp = path.join(__dirname, 'RegistrySentinelSuccess.js');
         const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);

@@ -170,24 +170,43 @@ If the agent cannot reach the source, the job uses the cached version with a war
 
 ### Azure — "AADSTS700024: Client assertion is not within its valid time range"
 
-**Cause:** Clock skew between the Azure DevOps agent and Azure AD, or an expired OIDC token. The ADO
-OIDC token is short-lived — minutes, not hours — and the task fetches it once at the start of the
-command and never refreshes it (`src/id-token-generator.ts` has no expiry or refresh path), so a long
-step between token acquisition and the Terraform operation, or a very long-running operation, can
-outlive it.
+**Cause:** Azure AD got an Azure DevOps token that was not valid any more, or not yet. Such a token is
+valid for minutes. Either the clock of the agent is wrong, or the token was requested too early:
+
+- By default this cannot happen in a long operation: the `azurerm` provider and backend request a new
+  token from Azure DevOps whenever they sign in.
+- With `environmentAzureRmUseIdTokenGeneration` or `backendAzureRmUseIdTokenGeneration` set to `true`,
+  the task requests one token before the command, and nothing renews it.
+- `runAzLogin: true` signs the Azure CLI in with one token in both cases, so an `az` command late in a
+  long operation can fail.
 
 **Fix:**
 
 - Ensure the agent host clock is synchronized (NTP).
 - If using self-hosted agents, verify that the system clock drift is less than 5 minutes.
-- For long-running operations, prefer a `ManagedServiceIdentity` service connection: MSI credentials
-  are refreshed by the Azure SDK for the life of the process, unlike a one-shot WIF assertion.
+- Leave `environmentAzureRmUseIdTokenGeneration` and `backendAzureRmUseIdTokenGeneration` at `false`.
+  [Token modes and exposure](setup/azure-wif-setup.md#token-modes-and-exposure) says when `true` is
+  the better choice.
+- If a long operation needs one of them, or the Azure CLI, use a `ManagedServiceIdentity` service
+  connection: those credentials are renewed for as long as the process runs.
 
 ### AWS — "Not authorized to perform sts:AssumeRoleWithWebIdentity"
 
 **Cause:** The IAM role trust policy does not permit the Azure DevOps OIDC issuer.
 
-**Fix:** Review the trust policy on the IAM role. The `Condition` block must include the correct Azure DevOps issuer URL and service connection ID audience. See [AWS WIF Setup Guide](setup/aws-wif-setup.md).
+**Fix:** Review the trust policy on the IAM role. The `Condition` block must name your organization's issuer (`vstoken.dev.azure.com/<ORG_ID>`), the audience `api://AzureADTokenExchange` and the subject `sc://<organization>/<project>/<service connection name>`. See [AWS WIF Setup Guide](setup/aws-wif-setup.md).
+
+### AWS — the state bucket is in another region than `awsRegion`
+
+**Symptom:** `init` succeeds, but `plan` or `apply` cannot open the state because the bucket is in
+another region.
+
+**Cause:** Up to version 1.23.2, an `init` with Workload Identity Federation did not save
+`backendAWSRegion` in the working directory, so later commands looked for the bucket in the region of
+the provider. `init` now saves it. It cannot add it to a working directory that an earlier version set
+up, because Terraform then stops with "Backend configuration changed", so it warns there instead.
+
+**Fix:** Run `init` once in a clean workspace (delete the `.terraform` directory).
 
 ### GCP — "Error getting access token: identity provider returned an error response"
 
@@ -426,6 +445,19 @@ variables:
 
 Add the `PipelinePolicyAgentInstaller@1` task before `PipelineTerraformPolicyCheck@1`,
 or set the check task's `policyAgentPath` to the binary explicitly.
+
+### Sentinel: "no policy was evaluated"
+
+Sentinel could not parse or load one of the policies, and then evaluates none of
+them. The task fails at every enforcement level. The message quotes Sentinel's own
+error with the file and line. `sentinel fmt -check` and `mode: test` in the
+pipeline of the policy repository find such an error earlier.
+
+### Policy repository: "The process '…git' failed with exit code 128"
+
+Git's own error follows the exit code. `Authentication failed` or a 403/404 means that
+`policyRepoToken` is missing, expired or cannot read the repository; `Remote branch …
+not found` means that `policyRepoRef` is not a branch or tag there.
 
 ### Terraform Policy: "mandatory policy check(s) failed"
 

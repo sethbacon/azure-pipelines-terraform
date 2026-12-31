@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import * as path from 'path';
+import * as os from 'os';
 
 // Direct unit tests for the cosign verifier (version-bound certificate-identity +
 // fail-closed behavior). Registered alongside the integration suite below.
@@ -505,6 +506,9 @@ describe('TerraformInstaller Test Suite', function () {
                 tr.stdout.includes('REGISTRY_GPG_VERIFY_CALLED:https://registry.example.com/storage/1.9.8/SHA256SUMS.terraform.sig?sig=def:required=true:key=hashicorp'),
                 'verifyGpgSignature must be called with the registry-advertised shasums_signature_url, requireGpgSignature (default true) and HashiCorp\'s pinned key. stdout: ' + tr.stdout,
             );
+            for (const token of ['abc', 'def']) {
+                assert(tr.stdout.includes(`##vso[task.setsecret]${token}${os.EOL}`), 'the access tokens in both URLs must be masked. stdout: ' + tr.stdout);
+            }
         }, tr);
     });
 

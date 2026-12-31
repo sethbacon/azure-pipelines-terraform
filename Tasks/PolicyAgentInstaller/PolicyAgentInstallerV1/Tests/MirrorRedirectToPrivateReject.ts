@@ -55,7 +55,7 @@ tr.registerMock('azure-pipelines-tool-lib/tool', {
     throw new Error('downloadTool should not be reached -- downloadToFile must be used so every redirect hop is re-validated');
   },
   extractZip: async () => { throw new Error('extractZip should not be called for OPA'); },
-  cacheDir: async () => '/tmp/opa-cached',
+  cacheFile: async () => '/tmp/opa-cached',
   cleanVersion: (v: string) => v,
   prependPath: () => { }
 });

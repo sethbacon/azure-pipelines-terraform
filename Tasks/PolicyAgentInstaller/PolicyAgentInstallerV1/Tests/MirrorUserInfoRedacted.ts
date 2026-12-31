@@ -61,7 +61,7 @@ tr.registerMock('azure-pipelines-tool-lib/tool', {
         throw new Error('downloadTool should not be called for a mirror download -- downloadToFile must be used (#799)');
     },
     extractZip: async () => { throw new Error('extractZip should not be called for OPA'); },
-    cacheDir: async () => '/tmp/opa-cached',
+    cacheFile: async () => '/tmp/opa-cached',
     cleanVersion: (v: string) => v,
     prependPath: () => { }
 });

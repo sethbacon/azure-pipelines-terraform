@@ -85,7 +85,7 @@
       "defaultValue": "true",
       "required": false,
       "visibleRule": "callbackUrl != \"\"",
-      "helpMarkDown": "Fail the task when the TSM callback returns a non-2xx response. Disable to log a warning and continue instead -- e.g. so a flaky/overloaded TSM backend doesn't fail the pipeline when the local drift analysis (already written to the summary file) succeeded."
+      "helpMarkDown": "Fail the task when the TSM callback returns a non-2xx response or does not answer. Disable to log a warning and continue instead -- e.g. so a flaky/overloaded TSM backend doesn't fail the pipeline when the local drift analysis (already written to the summary file) succeeded."
     },
     {
       "name": "sarifOutput",
@@ -170,6 +170,8 @@
     "RejectUnauthorizedPublicHostRejected": "Refusing to disable TLS certificate validation (rejectUnauthorized) against '%s', which is not, and does not resolve to, a private/link-local address. Disabling TLS verification is only appropriate for an internal callback endpoint fronted by a CA the agent does not trust -- there is no legitimate reason to disable it against a public endpoint. The host is lowercased with a trailing dot stripped before the check, so a rooted FQDN is not a way around it.",
     "DriftCallbackFailed": "Drift callback failed (HTTP %s): %s",
     "DriftCallbackNonFatal": "Drift callback failed (HTTP %s): %s. Continuing because failOnCallbackError is disabled.",
+    "DriftCallbackNoAnswer": "Drift callback failed without an answer: %s",
+    "DriftCallbackNoAnswerNonFatal": "Drift callback failed without an answer: %s. Continuing because failOnCallbackError is disabled.",
     "DriftPostedToTsm": "Drift result posted to TSM (HTTP %s).",
     "CallbackUrlAndTokenRequired": "Both callbackUrl and callbackToken are required to POST results; skipping callback.",
     "DriftDetectedFailed": "Drift detected: %s changed resource(s).",

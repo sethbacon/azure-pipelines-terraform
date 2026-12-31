@@ -72,6 +72,9 @@ export function appendToManifest(manifestPath: string, entry: Record<string, unk
                 throw new Error(`manifest ${manifestPath} is ${size} bytes, above the ${MANIFEST_MAX_BYTES}-byte cap`);
             }
             entries = JSON.parse(fs.readFileSync(fd, 'utf-8'));
+            if (!Array.isArray(entries)) {
+                throw new Error('it is not a list of articles');
+            }
         } catch (e: unknown) {
             // The manifest exists but is unreadable/corrupt. Do NOT silently reset it
             // to [] -- that would overwrite and permanently discard every prior article

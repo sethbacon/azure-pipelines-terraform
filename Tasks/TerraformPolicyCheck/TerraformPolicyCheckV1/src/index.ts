@@ -9,6 +9,7 @@ import { runSentinelPolicySet } from './sentinel-policy-set';
 import { runPolicyTests } from './policy-tests';
 import { writeResultsFile, writeJUnit, publishJUnit, writeSarif } from './results';
 import { PolicyResult } from './types';
+import { resolveToolPath } from './tool-path';
 
 function cleanup(tempDirs: string[]): void {
     for (const dir of tempDirs) {
@@ -78,7 +79,7 @@ async function run() {
             throw new Error(`Input file does not exist: ${inputFile}. Provide the JSON output of 'terraform show -json <plan>'.`);
         }
 
-        const agentPath = tasks.getInput('policyAgentPath') || tasks.which(engine, true);
+        const agentPath = tasks.getInput('policyAgentPath') || resolveToolPath(engine, 'policyAgentLocation');
         const policyDir = await resolvePolicyDir(tempDirs);
 
         // hcpPolicySet: the policy source is an HCP Terraform policy set, evaluated

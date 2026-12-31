@@ -1,7 +1,13 @@
 # Third-Party Notices
 
-This project ships the third-party npm packages listed below inside the published extension,
-and is additionally inspired by the projects credited further down. Two different mechanisms
+This project ships third-party npm packages inside the published extension, and is additionally
+inspired by the projects credited further down. The first table lists only the packages a task depends
+on directly. Those bring packages of their own, under the MIT, ISC, BSD-2-Clause, BSD-3-Clause,
+Python-2.0 and WTFPL licenses. The CycloneDX SBOMs (`sbom-*.cdx.json`) attached to each
+[GitHub release](https://github.com/sethbacon/azure-pipelines-terraform/releases) list every package
+with its version and license.
+
+Two different mechanisms
 are used: task-level dependencies are installed as ordinary `node_modules` packages copied
 into the `.vsix` alongside each task's `tsc`-compiled JavaScript (unmodified, not run through a
 bundler); the Terraform results tab's UI dependencies are the exception — they are webpack-
@@ -9,9 +15,9 @@ bundled into a single `build/tab/tabContent.js` (see CONTRIBUTING.md's build-flo
 
 ## Task dependencies (shipped via each task's `node_modules`)
 
-Each package below is distributed under a permissive OSI license; full license texts ship
-unmodified in each package's own `node_modules` directory and are available at the linked
-repositories.
+Each package below is distributed under an OSI-approved license. The license files of these packages,
+and of those they depend on, ship unmodified in each package's own `node_modules` directory. A few
+packages publish no license file and only name their license in `package.json`.
 
 | Package                                  | Bundled into                                                                                           | License           |
 | ----------------------------------------- | ------------------------------------------------------------------------------------- | ----------------- |
@@ -44,9 +50,9 @@ repositories.
 
 `src/tab/tabContent.tsx` and its component tree are webpack-bundled and minified into a single
 `build/tab/tabContent.js` inside the `.vsix`, with the bundled packages' license headers
-extracted to `build/tab/tabContent.js.LICENSE.txt` beside it (see CONTRIBUTING.md). These four packages are
-root `devDependencies` (not task-level runtime `dependencies`) but their compiled code is
-embedded in that bundle, so they are listed here for completeness:
+extracted to `build/tab/tabContent.js.LICENSE.txt` beside it (see CONTRIBUTING.md). They come from the
+root `devDependencies` (not task-level runtime `dependencies`), and this table lists every package
+with code in that bundle:
 
 | Package                    | Bundled into                                       | License |
 | --------------------------- | ----------------------------------------------------- | ------- |
@@ -54,6 +60,11 @@ embedded in that bundle, so they are listed here for completeness:
 | react-dom                  | Terraform results tab (`build/tab/tabContent.js`) | MIT     |
 | azure-devops-extension-sdk | Terraform results tab (`build/tab/tabContent.js`) | MIT     |
 | azure-devops-extension-api | Terraform results tab (`build/tab/tabContent.js`) | MIT     |
+| scheduler                  | Terraform results tab (`build/tab/tabContent.js`) | MIT     |
+| whatwg-fetch               | Terraform results tab (`build/tab/tabContent.js`) | MIT     |
+| css-loader                 | Terraform results tab (`build/tab/tabContent.js`) | MIT     |
+| style-loader               | Terraform results tab (`build/tab/tabContent.js`) | MIT     |
+| tslib                      | Terraform results tab (`build/tab/tabContent.js`) | 0BSD    |
 
 > Maintained manually: when adding or removing a bundled runtime dependency, update this
 > file. (A generated SPDX/license report is a tracked future improvement.)

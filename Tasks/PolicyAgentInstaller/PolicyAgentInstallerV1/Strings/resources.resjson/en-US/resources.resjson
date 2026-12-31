@@ -16,7 +16,7 @@
     "loc.input.label.mirrorBaseUrl": "Mirror base URL",
     "loc.input.help.mirrorBaseUrl": "Base URL of your binary mirror. Must use HTTPS.",
     "loc.input.label.requireGpgSignature": "Require GPG signature verification",
-    "loc.input.help.requireGpgSignature": "Sentinel, tfpolicy-plugin and tfpolicy only. When enabled, fail if the GPG signature of SHA256SUMS is unavailable. Disable for mirrors that do not serve .sig files.",
+    "loc.input.help.requireGpgSignature": "Sentinel, tfpolicy-plugin and tfpolicy only. When enabled, fail if the GPG signature of SHA256SUMS is unavailable. Applies to the registry source when the registry advertises a signed SHA256SUMS (shasums_url and shasums_signature_url); a registry that does not falls back to checksum-only trust, with a warning. Disable for mirrors that do not serve .sig files.",
     "loc.input.label.requireChecksum": "Require checksum verification",
     "loc.input.help.requireChecksum": "When enabled (default), fail if a SHA256 checksum is not available for the requested version/platform. Also controls tool-cache re-verification on persistent/self-hosted agents: a cached tool without a local integrity marker is re-downloaded and re-verified before use, degrading to a warning only when the source is unreachable. Avoid mixing requireChecksum values across jobs that share an agent's tool cache.",
     "loc.messages.VerifyInstallation": "Verifying %s installation...",
