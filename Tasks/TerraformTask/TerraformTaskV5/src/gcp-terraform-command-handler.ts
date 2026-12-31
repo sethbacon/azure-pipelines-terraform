@@ -2,11 +2,11 @@ import tasks = require('azure-pipelines-task-lib/task');
 import { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import { TerraformAuthorizationCommandInitializer } from './terraform-commands';
 import { BaseTerraformCommandHandler } from './base-terraform-command-handler';
-import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
+import { EnvironmentVariableHelper, generateIdToken, writeRenewedSecretFile } from '@4cloudguru/pipeline-task-ado';
 import { normalizePem } from '@4cloudguru/pipeline-task-core';
 import { writeSecretFile } from '@4cloudguru/pipeline-task-ado';
 import { resolveWifTempDir } from './temp-dir';
-import { writeTokenFile } from './token-refresh';
+import { withPresentAddress } from './token-refresh';
 import {
     assertIdentityValue,
     neutralizeEnvironmentVariables,
@@ -182,7 +182,7 @@ export class TerraformCommandHandlerGCP extends BaseTerraformCommandHandler {
         credentialsFilePrefix: string;
     }): Promise<string> {
         const tokenFilePath = path.join(resolveWifTempDir(), `${params.tokenFilePrefix}-${uuidV4()}.jwt`);
-        await writeTokenFile(params.serviceConnection, tokenFilePath);
+        await writeRenewedSecretFile(tokenFilePath, withPresentAddress(() => generateIdToken(params.serviceConnection)));
         this.trackTempFile(tokenFilePath);
 
         const audience = `//iam.googleapis.com/projects/${params.projectNumber}/locations/global/workloadIdentityPools/${params.poolId}/providers/${params.providerId}`;

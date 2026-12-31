@@ -2,9 +2,9 @@ import tasks = require('azure-pipelines-task-lib/task');
 import { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import { TerraformAuthorizationCommandInitializer } from './terraform-commands';
 import { BaseTerraformCommandHandler } from './base-terraform-command-handler';
-import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
+import { EnvironmentVariableHelper, generateIdToken, writeRenewedSecretFile } from '@4cloudguru/pipeline-task-ado';
 import { detectBackend } from './backend-detection';
-import { writeTokenFile } from './token-refresh';
+import { withPresentAddress } from './token-refresh';
 import { resolveWifTempDir } from './temp-dir';
 import {
     assertIdentityValue,
@@ -97,7 +97,7 @@ export class TerraformCommandHandlerAWS extends BaseTerraformCommandHandler {
         tokenFilePrefix: string;
     }): Promise<void> {
         const tokenFilePath = path.join(resolveWifTempDir(), `${params.tokenFilePrefix}-${uuidV4()}.jwt`);
-        await writeTokenFile(params.serviceConnection, tokenFilePath);
+        await writeRenewedSecretFile(tokenFilePath, withPresentAddress(() => generateIdToken(params.serviceConnection)));
         this.trackTempFile(tokenFilePath);
 
         // Clear the static keys FIRST: the SDK matches them before the

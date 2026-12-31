@@ -128,7 +128,7 @@ At runtime (`oci-terraform-command-handler.ts`, calling `exchangeOidcForUpst()` 
 6. Runs `terraform plan` (or apply/destroy) — the OCI provider authenticates using the security-token profile
 7. All WIF temp files (UPST, ephemeral private key, config) are removed at the end of the task, alongside the other tracked temp files
 
-The UPST and the tenancy's normal session-token lifetime apply — there is no static long-lived credential to rotate or leak.
+The UPST and the tenancy's normal session-token lifetime apply — there is no static long-lived credential to rotate or leak. The task exchanges a new Azure DevOps token for a new UPST every 2 minutes and puts it in the same file until the command ends. The provider and the state backend read that file for every request, so an operation can take longer than one session.
 
 > **Audience scoping:** the OIDC token minted for OCI carries the same default `api://AzureADTokenExchange` audience used for every cloud in this extension — the task does not set a per-cloud custom audience or TTL, and cannot: the Azure DevOps OIDC request API does not expose per-exchange audience selection. It is the Identity Propagation Trust's `issuer`, `clientClaimName`/`clientClaimValues`, and `subjectClaimName` conditions (Step 3) that form the actual security boundary. Of these, only the `sub` rule of `impersonationServiceUsers` names your service connection, as the `sub` condition does in the AWS and GCP guides; the others hold for every service connection in the organization. This is an operator responsibility, not something the task enforces on your behalf.
 

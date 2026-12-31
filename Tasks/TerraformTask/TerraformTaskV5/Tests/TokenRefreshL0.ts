@@ -8,12 +8,15 @@ import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
 import adoModule = require('@4cloudguru/pipeline-task-ado');
 import { TerraformCommandHandlerAWS } from '../src/aws-terraform-command-handler';
 import { TerraformCommandHandlerGCP } from '../src/gcp-terraform-command-handler';
+import { TerraformCommandHandlerOCI } from '../src/oci-terraform-command-handler';
 import { TerraformAuthorizationCommandInitializer } from '../src/terraform-commands';
-import { TOKEN_REFRESH_INTERVAL_MS, writeTokenFile } from '../src/token-refresh';
 
 /**
  * AWS and Google Cloud read the token file again when their session ends, one hour into a
- * long apply, while an Azure DevOps token is valid for minutes (#1392).
+ * long apply, and OCI reads it for every request, while an Azure DevOps token is valid for
+ * minutes (#1392). For OCI, read in the source of provider 9.12.1 and of the SDK it uses
+ * (sessionTokenConfigurationProvider.KeyID). The renewal itself is writeRenewedSecretFile of
+ * the shared package, which has its own tests; these prove that each identity uses it.
  */
 describe('Sign-in token renewal (#1392)', function () {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- monkeypatch shared modules
@@ -21,12 +24,12 @@ describe('Sign-in token renewal (#1392)', function () {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const ado = adoModule as any;
     const originalTasks = { getInput: t.getInput, debug: t.debug, warning: t.warning, setSecret: t.setSecret };
-    const { generateIdToken } = ado;
+    const { generateIdToken, exchangeOidcForUpst, readUrlInput } = ado;
     const originalSetInterval = global.setInterval;
     const originalEnv = { ...process.env };
 
     let dir: string;
-    let timers: Array<{ tick: () => void; ms: number; cleared: () => boolean }>;
+    let ticks: Array<() => void>;
     let minted: Array<{ service: string; requestUri?: string }>;
     let mintError: Error | undefined;
     let warnings: string[];
@@ -36,7 +39,7 @@ describe('Sign-in token renewal (#1392)', function () {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-token-refresh-'));
         process.env.AGENT_TEMPDIRECTORY = dir;
         process.env.SYSTEM_OIDCREQUESTURI = 'https://dev.azure.com/oidc';
-        timers = [];
+        ticks = [];
         minted = [];
         mintError = undefined;
         warnings = [];
@@ -49,18 +52,17 @@ describe('Sign-in token renewal (#1392)', function () {
             if (mintError) throw mintError;
             return `token-${minted.length}`;
         };
+        ado.exchangeOidcForUpst = async (token: string) => `session-of-${token}`;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- replaces an overloaded function
-        (global as any).setInterval = (tick: () => void, ms: number) => {
-            const timer = originalSetInterval(() => { /* fired by the test */ }, 1_000_000);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- internal state of a Node timer
-            timers.push({ tick, ms, cleared: () => (timer as any)._destroyed });
-            return timer;
+        (global as any).setInterval = (tick: () => void) => {
+            ticks.push(tick);
+            return originalSetInterval(() => { /* fired by the test */ }, 1_000_000);
         };
     });
 
     afterEach(() => {
         global.setInterval = originalSetInterval;
-        ado.generateIdToken = generateIdToken;
+        Object.assign(ado, { generateIdToken, exchangeOidcForUpst, readUrlInput });
         Object.assign(t, originalTasks);
         EnvironmentVariableHelper.clearTrackedVariables();
         for (const name of Object.keys(process.env)) if (!(name in originalEnv)) delete process.env[name];
@@ -69,65 +71,14 @@ describe('Sign-in token renewal (#1392)', function () {
     });
 
     async function fire(): Promise<void> {
-        for (const timer of timers) timer.tick();
+        for (const tick of ticks) tick();
         await new Promise(resolve => setImmediate(resolve));
     }
-
-    describe('writeTokenFile', () => {
-        let file: string;
-        beforeEach(async () => {
-            file = path.join(dir, 'token.jwt');
-            await writeTokenFile('connection', file);
-        });
-        const read = () => fs.readFileSync(file, 'utf8');
-
-        it('writes the first token at once, and a new one at every interval', async () => {
-            assert.strictEqual(read(), 'token-1');
-            assert.deepStrictEqual(timers.map(timer => timer.ms), [TOKEN_REFRESH_INTERVAL_MS]);
-            await fire();
-            assert.strictEqual(read(), 'token-2');
-            await fire();
-            assert.strictEqual(read(), 'token-3');
-            assert.deepStrictEqual(minted.map(m => m.service), ['connection', 'connection', 'connection']);
-            assert.deepStrictEqual(secrets, ['token-1', 'token-2', 'token-3']);
-            assert.deepStrictEqual(fs.readdirSync(dir), ['token.jwt'], 'no second file may stay behind');
-            if (process.platform !== 'win32') assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
-        });
-
-        it('uses the request address of the first token, and leaves the variable as it finds it', async () => {
-            delete process.env.SYSTEM_OIDCREQUESTURI;
-            await fire();
-            assert.strictEqual(process.env.SYSTEM_OIDCREQUESTURI, undefined);
-            process.env.SYSTEM_OIDCREQUESTURI = 'https://dev.azure.com/other';
-            await fire();
-            assert.strictEqual(process.env.SYSTEM_OIDCREQUESTURI, 'https://dev.azure.com/other');
-            assert.deepStrictEqual(minted.map(m => m.requestUri), Array(3).fill('https://dev.azure.com/oidc'));
-        });
-
-        it('keeps the token in place when a new one cannot be had, warns, and tries again', async () => {
-            mintError = new Error('no answer');
-            await fire();
-            assert.strictEqual(read(), 'token-1');
-            assert.strictEqual(warnings.length, 1);
-            assert.match(warnings[0], /Could not renew.*no answer/);
-            mintError = undefined;
-            await fire();
-            assert.strictEqual(read(), 'token-3');
-        });
-
-        it('stops, and writes nothing, once the cleanup of the step has deleted the file', async () => {
-            timers[0].tick();
-            fs.unlinkSync(file);
-            await new Promise(resolve => setImmediate(resolve));
-            assert.deepStrictEqual(fs.readdirSync(dir), []);
-            assert.strictEqual(timers[0].cleared(), true);
-            assert.deepStrictEqual(warnings, []);
-        });
-    });
 
     /** Every identity that reads its token from a file: the file it reads must be the one that is renewed. */
     const aws = () => process.env.AWS_WEB_IDENTITY_TOKEN_FILE!;
     const gcp = (variable: string) => () => JSON.parse(fs.readFileSync(process.env[variable]!, 'utf8')).credential_source.file;
+    const oci = (home: string) => () => /^security_token_file=(.*)$/m.exec(fs.readFileSync(path.join(process.env[home]!, '.oci', 'config'), 'utf8'))![1];
     const runner = { arg: () => runner };
     const plan = new TerraformAuthorizationCommandInitializer('plan', '.', 'connection');
     const identities: Array<[string, () => Promise<unknown>, () => string]> = [
@@ -137,22 +88,58 @@ describe('Sign-in token renewal (#1392)', function () {
         ['Google Cloud provider', () => new TerraformCommandHandlerGCP().handleProvider(plan), gcp('GOOGLE_CREDENTIALS')],
         ['gcs backend, init', () => new TerraformCommandHandlerGCP().handleBackend(runner as never), gcp('GOOGLE_BACKEND_CREDENTIALS')],
         ['gcs backend, later command', () => new TerraformCommandHandlerGCP().configureBackendCredentials(), gcp('GOOGLE_BACKEND_CREDENTIALS')],
+        ['OCI provider', () => new TerraformCommandHandlerOCI().handleProvider(plan), oci('TF_HOME_OVERRIDE')],
+        ['oci backend, init', () => new TerraformCommandHandlerOCI().handleBackend(runner as never), oci('OCI_HOME_OVERRIDE')],
+        ['oci backend, later command', () => new TerraformCommandHandlerOCI().configureBackendCredentials(), oci('OCI_HOME_OVERRIDE')],
     ];
     for (const [name, signIn, tokenFile] of identities) {
-        it(`renews the token of the ${name}`, async () => {
-            t.getInput = (input: string) => {
-                if (/AuthScheme/.test(input)) return 'WorkloadIdentityFederation';
-                if (/ProjectNumber/i.test(input)) return '123456789012';
-                if (/ProjectId/i.test(input)) return 'my-project';
-                if (/ServiceAccountEmail/.test(input)) return 'tf@my-project.iam.gserviceaccount.com';
-                if (/RoleArn/i.test(input)) return 'arn:aws:iam::123456789012:role/tf';
-                if (input === 'workingDirectory') return dir;
-                return 'value';
-            };
-            await signIn();
-            assert.strictEqual(fs.readFileSync(tokenFile(), 'utf8'), 'token-1');
-            await fire();
-            assert.strictEqual(fs.readFileSync(tokenFile(), 'utf8'), 'token-2');
+        describe(name, () => {
+            const read = () => fs.readFileSync(tokenFile(), 'utf8').replace('session-of-', '');
+            beforeEach(async () => {
+                t.getInput = ado.readUrlInput = (input: string) => {
+                    if (/AuthScheme/.test(input)) return 'WorkloadIdentityFederation';
+                    if (/ProjectNumber/i.test(input)) return '123456789012';
+                    if (/ProjectId/i.test(input)) return 'my-project';
+                    if (/ServiceAccountEmail/.test(input)) return 'tf@my-project.iam.gserviceaccount.com';
+                    if (/RoleArn/i.test(input)) return 'arn:aws:iam::123456789012:role/tf';
+                    if (/IdentityDomainUrl/.test(input)) return 'https://idcs-0123456789abcdef0123456789abcdef.identity.oraclecloud.com';
+                    if (/TenancyOcid/.test(input)) return 'ocid1.tenancy.oc1..aaaaaaaaexampletenancyocid';
+                    if (/OCIWifRegion|ociWifRegion/.test(input)) return 'us-ashburn-1';
+                    if (input === 'backendOCIStateBackend') return 'objectStorage';
+                    if (input === 'workingDirectory') return dir;
+                    return 'value';
+                };
+                await signIn();
+                assert.strictEqual(read(), 'token-1');
+                warnings = [];
+            });
+
+            it('finds a new token in the same file', async () => {
+                await fire();
+                assert.strictEqual(read(), 'token-2');
+                assert.ok(secrets.includes(fs.readFileSync(tokenFile(), 'utf8')), 'not masked');
+                await fire();
+                assert.strictEqual(read(), 'token-3');
+                assert.deepStrictEqual(warnings, []);
+            });
+
+            it('keeps the token when a new one cannot be had, and warns', async () => {
+                mintError = new Error('no answer');
+                await fire();
+                assert.strictEqual(read(), 'token-1');
+                assert.match(warnings.join('\n'), /^Could not renew.*no answer$/);
+            });
+
+            // A later credential pass of the same step can clear or change it (#1026).
+            it('asks at the address of the first token, and leaves the variable as it finds it', async () => {
+                for (const current of [undefined, 'https://dev.azure.com/other']) {
+                    if (current === undefined) delete process.env.SYSTEM_OIDCREQUESTURI;
+                    else process.env.SYSTEM_OIDCREQUESTURI = current;
+                    await fire();
+                    assert.strictEqual(process.env.SYSTEM_OIDCREQUESTURI, current);
+                }
+                assert.deepStrictEqual(minted.map(m => m.requestUri), Array(3).fill('https://dev.azure.com/oidc'));
+            });
         });
     }
 });

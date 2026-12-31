@@ -172,7 +172,7 @@ At runtime, the task:
 6. AWS validates the token signature against the registered OIDC provider
 7. If the conditions in the trust policy match, AWS issues temporary credentials for the role
 
-The temporary credentials last one hour by default. When they end, the AWS provider reads the token file again and assumes the role once more. The Azure DevOps token itself is valid for minutes, so the task writes a new one to the file every 4 minutes until the command ends, and an operation can take longer than an hour.
+The temporary credentials last one hour by default. When they end, the AWS provider reads the token file again and assumes the role once more. The Azure DevOps token itself is valid for minutes, so the task writes a new one to the file every 2 minutes until the command ends, and an operation can take longer than an hour.
 
 > **Audience scoping:** the task mints the same Azure DevOps OIDC token (ADO's default `api://AzureADTokenExchange` audience) for every cloud — it does not set a per-cloud custom audience or TTL, and cannot: the Azure DevOps OIDC request API does not expose per-exchange audience selection. The IAM role's trust-policy `:aud` and `:sub` conditions (Step 2) are therefore the security boundary: they **must** pin the audience and the exact service-connection `sub` so that only this org/project/service connection can assume the role. This is an operator responsibility, not something the task enforces on your behalf.
 
