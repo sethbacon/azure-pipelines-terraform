@@ -7,6 +7,8 @@ import fs = require('fs');
 import { randomUUID as uuidV4 } from 'crypto';
 import { retryAsync, extractUrlUserInfoSecrets, redactUrlUserInfo } from '@4cloudguru/pipeline-task-core';
 import { attachBoundedCapture } from './output-cap';
+import { neutralizeLoggingCommands } from './log-markers';
+import { isWithinWorkingDirectory } from './path-containment';
 
 // Wall-clock bound for each git invocation. git's HTTP transport has no built-in
 // connect/idle timeout, so an unreachable, slow, or credential-prompting host
@@ -102,10 +104,10 @@ export async function resolvePolicyDir(tempDirs: string[]): Promise<string> {
     await cloneRepo(url, ref, token, cloneDir);
 
     // Resolve the subdir against the clone root and assert containment, so a
-    // `../../x` (or absolute) subdir cannot point the policy bundle at an
-    // arbitrary readable directory on the agent.
+    // `../../x` (or absolute) subdir, or a symbolic link in the repo, cannot
+    // point the policy bundle at an arbitrary readable directory on the agent.
     const policyDir = subdir ? path.resolve(cloneDir, subdir) : cloneDir;
-    if (policyDir !== cloneDir && !policyDir.startsWith(cloneDir + path.sep)) {
+    if (!isWithinWorkingDirectory(policyDir, cloneDir)) {
         throw new Error(tasks.loc('PolicySubdirOutsideRepo', subdir));
     }
     if (!fs.existsSync(policyDir)) {
@@ -167,9 +169,7 @@ async function cloneRepo(url: string, ref: string, token: string | undefined, cl
         // Local checkout of the already-fetched objects -- no network I/O, so
         // (unlike the clone above) there is nothing transient to retry here;
         // a failure is deterministic (e.g. a bad/unreachable SHA).
-        const checkout = tasks.tool(gitPath);
-        checkout.arg(['-C', cloneDir, 'checkout', ref]);
-        await execGit(checkout);
+        await runGit(gitPath, ['-C', cloneDir, 'checkout', ref], {});
     }
 }
 
@@ -178,7 +178,7 @@ async function cloneRepo(url: string, ref: string, token: string | undefined, cl
  * genuine "ref/repository does not exist" are deterministic outcomes, not
  * transient network conditions, so they must never be retried as if they
  * were -- that would waste the retry budget repeating the same guaranteed
- * failure. Matched against captured stderr text (see attemptClone below).
+ * failure. Matched against captured stderr text (see runGit below).
  * Deliberately a narrow, well-known deny-list rather than an allow-list of
  * "known transient" patterns: git's transient-failure wording (connection
  * reset, DNS failure, TLS handshake errors, a mid-transfer disconnect, a
@@ -201,7 +201,7 @@ export function isTransientGitFailure(stderr: string): boolean {
     return !NON_TRANSIENT_GIT_PATTERNS.some((pattern) => pattern.test(stderr));
 }
 
-/** Carries whether a git-clone failure is worth retrying; see NON_TRANSIENT_GIT_PATTERNS. */
+/** Says why git failed, and whether a clone is worth retrying; see NON_TRANSIENT_GIT_PATTERNS. */
 export class GitCommandError extends Error {
     constructor(message: string, readonly retryable: boolean) {
         super(message);
@@ -214,10 +214,8 @@ export class GitCommandError extends Error {
  * operation this task performs, and a transient failure partway through used
  * to fail the whole policy check with no second try, unlike every retried
  * HTTP call elsewhere in this repo. Only a genuinely transient failure is
- * retried: stderr is captured (without disabling the normal live echo, via
- * output-cap.ts's attachBoundedCapture) purely to classify the failure, and
- * an authentication failure or a real "ref/repository not found" is never
- * retried (see NON_TRANSIENT_GIT_PATTERNS). Between attempts, onRetry clears
+ * retried: an authentication failure or a real "ref/repository not found" is
+ * never retried (see NON_TRANSIENT_GIT_PATTERNS). Between attempts, onRetry clears
  * cloneDir: git refuses to clone into a non-empty existing directory, so a
  * retry must remove whatever the failed attempt partially wrote before trying
  * again -- exactly the same "clean destination state per attempt" discipline
@@ -226,7 +224,7 @@ export class GitCommandError extends Error {
  * path with nothing to clean yet).
  */
 export async function cloneWithRetry(gitPath: string, cloneArgs: string[], authEnv: Record<string, string>, cloneDir: string): Promise<void> {
-    await retryAsync(() => attemptClone(gitPath, cloneArgs, authEnv), {
+    await retryAsync(() => runGit(gitPath, cloneArgs, authEnv), {
         retries: CLONE_RETRY_ATTEMPTS - 1,
         baseDelayMs: CLONE_RETRY_BASE_MS,
         retryError: (err) => (err instanceof GitCommandError ? err.retryable : true),
@@ -247,9 +245,21 @@ export async function cloneWithRetry(gitPath: string, cloneArgs: string[], authE
     });
 }
 
-export async function attemptClone(gitPath: string, cloneArgs: string[], authEnv: Record<string, string>): Promise<void> {
+const GIT_REASON_CHARS = 2000;
+
+/** What git wrote to stderr, for an error message: other parties write into it, and it can name a URL with a credential. */
+function gitReason(stderr: string): string {
+    const text = neutralizeLoggingCommands(stderr.replace(/(\bhttps?:\/\/)[^\s/@]+@/gi, '$1***@').trim());
+    if (text.length <= GIT_REASON_CHARS) return text;
+    // Cut at a line: the agent masks a secret only when all of it is there.
+    const end = text.slice(-GIT_REASON_CHARS);
+    return end.slice(end.indexOf('\n') + 1);
+}
+
+/** Runs git once; the error holds what git said, because an exit code alone does not tell the cause (#1394). */
+export async function runGit(gitPath: string, args: string[], authEnv: Record<string, string>): Promise<void> {
     const tool = tasks.tool(gitPath);
-    tool.arg(cloneArgs);
+    tool.arg(args);
     let stderr = '';
     attachBoundedCapture(tool, (stream, text) => {
         if (stream === 'stderr') stderr += text;
@@ -258,7 +268,7 @@ export async function attemptClone(gitPath: string, cloneArgs: string[], authEnv
         await execGit(tool, authEnv);
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        throw new GitCommandError(message, isTransientGitFailure(stderr));
+        throw new GitCommandError(`${message}\n${gitReason(stderr)}`.trim(), isTransientGitFailure(stderr));
     }
 }
 
@@ -269,9 +279,8 @@ export async function attemptClone(gitPath: string, cloneArgs: string[], authEnv
  * `silent: true` suppresses ToolRunner's own `[command] git clone -- <url> ...`
  * echo. The agent masker cannot redact a credential nothing registered, so that
  * echo was the one surface that printed an operator-embedded URL credential
- * verbatim. Nothing diagnostic is lost: attemptClone captures stderr separately
- * via attachBoundedCapture, and a failure is still surfaced through
- * GitCommandError.
+ * verbatim. Nothing diagnostic is lost: runGit captures stderr separately via
+ * attachBoundedCapture, and a failure is surfaced through GitCommandError.
  */
 async function execGit(tool: ToolRunner, extraEnv: Record<string, string> = {}): Promise<void> {
     const options = <IExecOptions>{

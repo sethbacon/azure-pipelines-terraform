@@ -2198,7 +2198,8 @@ evaluated against the raw `terraform show -json` schema, not the TFC/TFE
 `sentinelImportName` (default `tfplan`) is the name of that static import and must
 be a valid identifier. `defaultEnforcementLevel` decides what a failed policy
 does: `advisory` only warns, `soft-mandatory` (the default) fails the task unless
-`overrideSoftMandatory` is `true`, and `hard-mandatory` always fails.
+`overrideSoftMandatory` is `true`, and `hard-mandatory` always fails. A policy that
+Sentinel cannot read or run fails the task at every level.
 
 #### Run an HCP Terraform policy set
 
@@ -2298,7 +2299,7 @@ The repository is cloned over HTTPS into the agent temp directory and removed
 when the step ends. `policyRepoRef` (default `main`) is a branch, a tag or a full
 40-character commit SHA; pin a SHA so that a moved branch cannot change what is
 enforced. `policyRepoSubdir` selects a folder inside the clone and cannot point
-outside it. `policyRepoToken` authenticates a private repository without putting
+outside it, also not through a symbolic link. `policyRepoToken` authenticates a private repository without putting
 the token in the URL or in the git command line, so it must be a secret variable,
 and `policyRepoUrl` must not carry a `user:password@` part.
 

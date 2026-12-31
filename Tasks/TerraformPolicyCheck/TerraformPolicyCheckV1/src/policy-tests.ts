@@ -8,6 +8,7 @@ import { execWithTimeout, TOOL_EXEC_TIMEOUT_MS } from './exec-timeout';
 import { withFreshSentinelCache } from './sentinel-cache';
 import { assertNoNestedManifest } from './opa-engine';
 import { toSingleLogLine } from './log-markers';
+import { isWithinWorkingDirectory } from './path-containment';
 
 /**
  * `mode: test` -- runs a policy repository's own tests and reports each test
@@ -223,7 +224,7 @@ export function resolveTfpolicyDirs(policyDir: string): { policies: string; test
     const resolve = (input: string, fallback: string): string => {
         const value = tasks.getInput(input, false) || fallback;
         const dir = path.resolve(policyDir, value);
-        if (dir !== policyDir && !dir.startsWith(policyDir + path.sep)) {
+        if (!isWithinWorkingDirectory(dir, policyDir)) {
             throw new Error(`${input} '${value}' points outside the policy source.`);
         }
         if (!fs.existsSync(dir)) {
