@@ -40,6 +40,7 @@ import './SentinelCacheL0';
 import './OpaNestedManifestL0';
 // What opa exec did and did not evaluate, and the names printed about it.
 import './OpaInputCoverageL0';
+import './ToolPathL0';
 
 describe('TerraformPolicyCheck Test Suite', function () {
 
@@ -88,6 +89,7 @@ describe('TerraformPolicyCheck Test Suite', function () {
 
     // --- OPA engine ---
     expectSuccess('OpaPassPath');
+    expectSuccess('RecordedToolPath');
     expectFailure('OpaFailPath');
     expectFailure('OpaFailDefined');
 

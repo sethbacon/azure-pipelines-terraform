@@ -64,7 +64,7 @@ tr.registerMock('azure-pipelines-tool-lib/tool', {
     findLocalTool: () => null,
     downloadTool: async () => '/tmp/opa-download',
     extractZip: async () => { throw new Error('extractZip should not be called for OPA'); },
-    cacheDir: async () => '/tmp/opa-cached',
+    cacheFile: async () => '/tmp/opa-cached',
     cleanVersion: (v: string) => v,
     prependPath: () => { }
 });

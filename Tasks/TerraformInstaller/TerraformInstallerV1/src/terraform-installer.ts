@@ -439,6 +439,10 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
     if (data.shasums_url && data.shasums_signature_url) {
         const shasumsUrl = data.shasums_url;
         const shasumsSignatureUrl = data.shasums_signature_url;
+        // Pre-signed like download_url, and named in messages about the signature.
+        for (const secret of [shasumsUrl, shasumsSignatureUrl].flatMap(url => extractUrlTokenSecrets(url))) {
+            tasks.setSecret(secret);
+        }
         // Both URLs come from the SAME registry-controlled JSON response as
         // download_url and get the SAME two defenses. fetchText's own redirect
         // policy defaults to same-host-only (pipeline-task-core's http.ts), which
