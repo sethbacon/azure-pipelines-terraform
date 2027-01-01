@@ -65,6 +65,10 @@ jobs:
   # This runs here, after release-please, and not on `pull_request`: it uses the
   # release App key, and on `pull_request` the workflow file itself comes from the
   # pull request (#754). The key is in an environment that only main can use.
+  #
+  # `always-update` in .release-please-config.json belongs to this. Without it,
+  # release-please leaves the PR branch alone when a commit does not change the
+  # release notes, and a task changed by such a commit would get no bump.
   auto-bump:
     name: Auto-bump task Minor versions
     needs: release-please
