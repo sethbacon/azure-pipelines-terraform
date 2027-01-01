@@ -3,8 +3,8 @@
 // the previous release without a Minor increase — the manual step in CLAUDE.md's
 // Release Process, automated. ADO agents cache tasks by Major.Minor, so a code
 // (especially security) fix that ships without a Minor bump would reach the
-// Marketplace but never running agents. Run on the release-please Release PR by
-// .github/workflows/release-pr-minor-bumps.yml; also runnable locally.
+// Marketplace but never running agents. Run on the release-please Release PR by the
+// auto-bump job in .github/workflows/release-please.yml; also runnable locally.
 //
 // Usage: node scripts/bump-minor-versions.js [prevRef]
 //   prevRef defaults to the newest v*.*.* tag not at HEAD (the previous release).

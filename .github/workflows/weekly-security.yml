@@ -282,6 +282,39 @@ jobs:
 
             core.info(`OK: '${ENVIRONMENT}' environment has ${requiredReviewersRule.reviewers.length} required reviewer(s) and a deployment branch/ref policy configured.`);
 
+      # The release App key is safe from other workflows only while both hold: main
+      # alone can use its environment, and the repository has no copy of the key,
+      # which any workflow on any branch could read (#754). This job names no
+      # environment, so a value here can only come from such a copy. The step gets
+      # true or false, never the key.
+      - name: Check that only main can use the release App key
+        if: ${{ !cancelled() }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REPOSITORY_COPY: ${{ secrets.RELEASE_DISPATCH_APP_KEY != '' }}
+        with:
+          script: |
+            const target = { owner: context.repo.owner, repo: context.repo.repo, environment_name: 'release-automation' };
+            const { data: env } = await github.request('GET /repos/{owner}/{repo}/environments/{environment_name}', target);
+            const custom = env.deployment_branch_policy?.custom_branch_policies === true;
+            const { data } = custom
+              ? await github.request('GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies', target)
+              : { data: { branch_policies: [] } };
+            const allowed = data.branch_policies.map((policy) => `${policy.type} ${policy.name}`);
+
+            const problems = [];
+            if (allowed.length !== 1 || allowed[0] !== 'branch main') {
+              problems.push(`the environment must allow exactly the branch main, but its rule is: ${custom ? allowed.join(', ') || 'empty' : 'not a list of selected branches'}`);
+            }
+            if (process.env.REPOSITORY_COPY !== 'false') {
+              problems.push('RELEASE_DISPATCH_APP_KEY also exists as a repository secret; delete it under Settings -> Secrets and variables -> Actions');
+            }
+            if (problems.length > 0) {
+              core.setFailed(`The release App key is not limited to main:\n- ${problems.join('\n- ')}`);
+              return;
+            }
+            core.info('OK: only main can use the release-automation environment, and the repository has no copy of its key.');
+
   # ── Branch protection verification ─────────────────────
   # Verifies main's live branch protection still matches CLAUDE.md's "Branch
   # Protection" section (#1032 finding 1): unlike the marketplace environment
@@ -304,6 +337,10 @@ jobs:
     name: Verify main branch protection
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The App key is in this environment, which only main can use (#754).
+    environment:
+      name: release-automation
+      deployment: false
     permissions:
       contents: read
     steps:
@@ -321,7 +358,7 @@ jobs:
           APP_KEY: ${{ secrets.RELEASE_DISPATCH_APP_KEY }}
         run: |
           if [ -z "${APP_ID}" ] || [ -z "${APP_KEY}" ]; then
-            echo "::error::Missing release App credentials. Set the repository variable RELEASE_DISPATCH_APP_ID and the repository secret RELEASE_DISPATCH_APP_KEY."
+            echo "::error::Missing release App credentials. Set the repository variable RELEASE_DISPATCH_APP_ID and the secret RELEASE_DISPATCH_APP_KEY in the release-automation environment."
             exit 1
           fi
       - name: Get GitHub App token (needs administration:read on the RELEASE_DISPATCH_APP installation)

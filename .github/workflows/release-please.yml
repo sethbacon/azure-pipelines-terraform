@@ -33,12 +33,123 @@ on:
 permissions:
   contents: read
 
+# One run at a time, from opening the Release PR to bumping it: release-please
+# force-pushes the PR branch, and that must not happen under a running bump.
+# The name differs from the called workflow's own `release-please` group on
+# purpose. A call that shares its caller's group waits for itself.
+concurrency:
+  group: release-please-and-bump
+  cancel-in-progress: false
+
 jobs:
   release-please:
-    uses: 4cloudguru/shared-workflows/.github/workflows/release-please.yml@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
+    uses: 4cloudguru/shared-workflows/.github/workflows/release-please.yml@82f5b811e6b843f25817450896cbbba97d54dcf5 # v1.31.0
+    # The key is in this environment, which only main can use (#754). A job that
+    # calls a workflow cannot set `environment:` itself, so it is an input.
+    with:
+      environment: release-automation
     # Exactly one secret, named. NOT `secrets: inherit` -- that forwards EVERY
     # secret in this repository to a workflow in another owner's repository,
     # which zizmor flags (secrets-inherit) and which would be an over-grant
     # introduced by a change whose whole point is least privilege.
     secrets:
       RELEASE_DISPATCH_APP_KEY: ${{ secrets.RELEASE_DISPATCH_APP_KEY }}
+
+  # Applies the mandatory per-task Minor bumps to the Release PR. ADO agents cache
+  # tasks by Major.Minor, so a task whose src/ changed since the last release needs
+  # a higher task.json Minor, or the fix reaches the Marketplace but never running
+  # agents. The "Release PR Minor Bumps" merge gate in pr-checks.yml is the
+  # backstop, and release.yml's tag-time "Verify per-task Minor bumps" guard is the
+  # final defense.
+  #
+  # This runs here, after release-please, and not on `pull_request`: it uses the
+  # release App key, and on `pull_request` the workflow file itself comes from the
+  # pull request (#754). The key is in an environment that only main can use.
+  auto-bump:
+    name: Auto-bump task Minor versions
+    needs: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release-automation
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # hardening-exception: egress-audit — this job clones this repository;
+      #   harden-runner has never run in this repository, so no endpoint baseline
+      #   exists and a block policy written without one fails closed on its first run;
+      #   audit is what produces that list
+      - name: Harden the runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Find the open Release PR
+        id: release-pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --limit 200 \
+            --json headRefName,isCrossRepository \
+            --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("release-please--"))) | .headRefName][0] // ""')"
+          if [ -z "$branch" ]; then
+            echo "There is no open Release PR. Nothing to bump."
+          fi
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+
+      # Two checkouts: the script comes from main, and it edits the files of the
+      # Release PR. fetch-depth: 0 + fetch-tags so the bump analysis can find the
+      # newest v*.*.* tag (the previous release).
+      - name: Check out main (the script that runs)
+        if: steps.release-pr.outputs.branch != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: Check out the Release PR branch (the files it edits)
+        if: steps.release-pr.outputs.branch != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ steps.release-pr.outputs.branch }}
+          path: release
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # The bump is idempotent: on a branch that already carries the bumps, nothing
+      # changes and nothing is pushed.
+      - name: Bump task Minor versions
+        id: bump
+        if: steps.release-pr.outputs.branch != ''
+        working-directory: release
+        run: |
+          node ../trusted/scripts/bump-minor-versions.js
+          if git diff --quiet; then
+            echo "No Minor bumps needed. Nothing to commit or push."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: bump task Minor versions for release (automated)"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Pushing with an App token, and not with GITHUB_TOKEN, is what makes the push
+      # re-trigger the Release PR's required checks. Minted only when there is
+      # something to push, and after the script has run.
+      - name: Get GitHub App token
+        id: token
+        if: steps.bump.outputs.changed == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_DISPATCH_APP_ID }}
+          private-key: ${{ secrets.RELEASE_DISPATCH_APP_KEY }}
+          permission-contents: write
+      - name: Push the bumps to the Release PR
+        if: steps.bump.outputs.changed == 'true'
+        working-directory: release
+        env:
+          BUMP_TOKEN: ${{ steps.token.outputs.token }}
+          PR_HEAD_REF: ${{ steps.release-pr.outputs.branch }}
+        run: git push "https://x-access-token:${BUMP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${PR_HEAD_REF}"
