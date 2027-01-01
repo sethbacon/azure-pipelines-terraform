@@ -43,7 +43,11 @@ concurrency:
 
 jobs:
   release-please:
-    uses: 4cloudguru/shared-workflows/.github/workflows/release-please.yml@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
+    uses: 4cloudguru/shared-workflows/.github/workflows/release-please.yml@82f5b811e6b843f25817450896cbbba97d54dcf5 # v1.31.0
+    # The key is in this environment, which only main can use (#754). A job that
+    # calls a workflow cannot set `environment:` itself, so it is an input.
+    with:
+      environment: release-automation
     # Exactly one secret, named. NOT `secrets: inherit` -- that forwards EVERY
     # secret in this repository to a workflow in another owner's repository,
     # which zizmor flags (secrets-inherit) and which would be an over-grant
